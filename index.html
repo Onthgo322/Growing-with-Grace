@@ -3225,6 +3225,30 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
    notice.textContent='No signed submissions are visible to the admin account. If a parent received a successful submission confirmation, the database permissions or submission visibility may need checking.';
    hosts.submitted.prepend(notice);
   }
+  async function transferProfileForm(x,submission){
+   if(!submission?.completed_pdf_path)throw Error('Signed PDF unavailable.');
+   const link=await sb.storage.from('completed-parent-forms').createSignedUrl(submission.completed_pdf_path,120);if(link.error)throw link.error;
+   const response=await fetch(link.data.signedUrl);if(!response.ok)throw Error('Could not download signed form.');
+   const pdf=await PDFLib.PDFDocument.load(await response.arrayBuffer()),form=pdf.getForm(),names=new Set(form.getFields().map(f=>f.getName()));
+   const child=names.has('ChildName')&&names.has('DateEnrolled')&&names.has('DOB')&&names.has('Entry_9'),health=names.has('Name_1')&&names.has('BirthDate')&&names.has('AllergyList')&&names.has('DateSigned_1');
+   if(!child&&!health)throw Error('This signed PDF has no recognized profile fields. Review it manually before approving.');
+   const get=k=>{if(!names.has(k))return '';try{return (form.getTextField(k).getText()||'').trim();}catch(e){return '';}};
+   const date=v=>{let m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);if(m)return m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0');return /^\d{4}-\d{2}-\d{2}$/.test(v)?v:'';};
+   const a={name:get(child?'ChildName':'Name_1'),dob:date(get(child?'DOB':'BirthDate')),enrollment:get(child?'DateEnrolled':'EnrollDate'),fields:{}};
+   const map=child?{parent1_name:'parentName',parent1_phone:'Telephone_1',parent2_name:'Parent',parent2_phone:'Telephone_4',doctor_name:'Physician',doctor_phone:'ClinicNo',dentist_name:'Dentist',dentist_phone:'ClinicNo_1',nickname:'Nickname',parent1_employment:'Employment',parent1_work_phone:'Telephone_2',parent2_employment:'Employment_1',parent2_work_phone:'Telephone_5',parent2_address:'Address_1'}:{street_address:'Address',city:'City_1',state:'State',zip:'ZIP',doctor_name:'Physician',doctor_phone:'Telephone_2',dentist_name:'Dentist',clinic:'Clinic',hospital:'Hospital',hospital_phone:'Telephone_3',daily_medications:'MedicationList',current_medical_treatment:'TreatList',participation_limitations:'Limits'};
+   for(const [k,v] of Object.entries(map))a.fields[k]=get(v);
+   if(child){const raw=get('Address'),parts=raw.split(',').map(x=>x.trim());if(parts.length>=4&&/^[A-Za-z]{2}$/.test(parts.at(-2))&&/^\d{5}(-\d{4})?$/.test(parts.at(-1))){a.fields.street_address=parts.slice(0,-3).join(', ');a.fields.city=parts.at(-3);a.fields.state=parts.at(-2).toUpperCase();a.fields.zip=parts.at(-1);}else if(raw)a.fields.address_unparsed=raw;
+    const contact=(name,relationship,phone,alternate)=>({name:get(name),relationship:get(relationship),phone:get(phone)||(alternate?get(alternate):''),...(alternate&&get(phone)&&get(alternate)?{alternate_phone:get(alternate)}:{})});
+    a.pickups=[contact('Entry_5','Relationship_3','Telephone_13'),contact('Entry_6','Relationship_4','Telephone_14'),contact('Entry_7','Relationship_5','Telephone_15')].filter(y=>y.name);
+    a.emergency=[contact('Entry_1','Relationship','Telephone_7','Telephone_6'),contact('Entry_4','Relationship_2','Telephone_12','Telephone_11')].filter(y=>y.name);
+    a.prohibited=[{name:get('Entry_8'),relationship:get('Relationship_6')},{name:get('Entry_9'),relationship:get('Relationship_7')}].filter(y=>y.name);
+   }else{a.allergy_text=get('AllergyList');a.allergy_reaction=get('AllergyReaction');a.allergy_treatment=get('Treatment');try{const radio=form.getRadioGroup('Yes'),i=radio.getOptions().indexOf(radio.getSelected());a.allergy_choice=i===0?'Yes':i===1?'No':'';}catch(e){}try{const radio=form.getRadioGroup('Yes_8'),i=radio.getOptions().indexOf(radio.getSelected());if(i>=0)a.fields.health_care_plan=i===0?'Yes — attached':'No';}catch(e){}}
+   if(!a.name||!a.dob)throw Error('The signed form must identify the child and birthdate.');
+   let id=x.child_id;
+   if(!id){const links=await sb.from('parent_family_children').select('child_id').eq('family_id',x.family_id);if(links.error)throw links.error;const ids=(links.data||[]).map(y=>y.child_id);if(!ids.length)throw Error('No linked child.');const kids=await sb.from('daycare_children').select('id,name,date_of_birth').in('id',ids).eq('user_id',user.id);if(kids.error)throw kids.error;const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');const matches=(kids.data||[]).filter(y=>norm(y.name)===norm(a.name)&&y.date_of_birth===a.dob);if(matches.length!==1)throw Error('Could not match exactly one linked child by name and birthdate.');id=matches[0].id;}
+   const result=await sb.rpc('gwg_approve_profile_form',{p_assignment:x.id,p_submission:submission.id,p_child:id,p_kind:child?'child_sheet':'health_statement',p_answers:a});
+   if(result.error)throw result.error;return result.data;
+  }
   const render=(host,items,heading)=>{
    const section=document.createElement('section');section.dataset.formAssignmentSection='true';section.style.marginBottom='14px';
    const title=document.createElement('h4');title.textContent=heading+' ('+items.length+')';section.append(title);
@@ -3255,11 +3279,14 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
     if(host===hosts.submitted&&submission){
      const approve=document.createElement('button');approve.type='button';approve.textContent='Approve Form';approve.style.margin='6px 8px';
      approve.onclick=async()=>{
-      if(!confirm('Approve this signed form and move it to Approved / History?'))return;
+      const profileForm=/child\s*information|parent\s*information|statement\s*on\s*health|health\s*statement|sfn\s*(845|847)/i.test(templates.get(x.template_id)||'')&&!/infant/i.test(templates.get(x.template_id)||'');
+      if(!confirm(profileForm?'Approve this signed form and transfer its information into the matching child profile? Existing safety restrictions will be retained; conflicts will be flagged.':'Approve this signed form and move it to Approved / History?'))return;
       approve.disabled=true;
-      const {data:changed,error:changeError}=await sb.from('parent_form_assignments').update({status:'approved'}).eq('id',x.id).select('id');
-      if(changeError||!changed?.length){alert('Could not approve form: '+(changeError?.message||'No permission to update this assignment.'));approve.disabled=false;return;}
-      await loadFormAssignmentOverview();
+      try{
+       if(profileForm){const result=await transferProfileForm(x,submission);alert('Approved and saved for '+result.child+(result.conflicts?.length?'\\nInformation to verify: '+result.conflicts.join('; '):''));}
+       else{const {data:changed,error:changeError}=await sb.from('parent_form_assignments').update({status:'approved'}).eq('id',x.id).select('id');if(changeError||!changed?.length)throw Error(changeError?.message||'No permission to update this assignment.');}
+       await loadFormAssignmentOverview();
+      }catch(e){alert('Could not approve form: '+(e.message||e));approve.disabled=false;}
      };
      section.append(approve);
     }
