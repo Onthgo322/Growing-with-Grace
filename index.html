@@ -210,7 +210,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 <div class="panel"><div class="row"><div><strong id="signedInAs">Signed in</strong><div class="muted">Cloud database connected · Auto-sync every 15 seconds</div><div class="muted" id="gwgSyncStatus"></div></div><button onclick="printTransactions()">Print Transactions</button></div></div>
 <nav class="noprint" id="mainNavigation" aria-label="Main sections">
 <button type="button" class="tab primary" id="mainLedger">Ledger</button>
-<button type="button" class="tab" data-tab="employees">Employees</button><button type="button" class="tab" data-tab="reminders">Reminders <span id="reminderNavBadge" class="reminder-badge hidden" aria-label="Alerts needing attention">0</span></button><button type="button" class="tab" data-tab="childinfo">Child Information</button><button type="button" class="tab" data-tab="immunizations">Immunizations</button><button type="button" class="tab" data-tab="parentmessages">Parent Messages</button><button type="button" class="tab" data-tab="parentforms">Parent Forms <span id="pfMainCount" class="reminder-badge hidden" aria-label="Forms awaiting approval"></span></button>
+<button type="button" class="tab" data-tab="employees">Employees</button><button type="button" class="tab" data-tab="reminders">Reminders <span id="reminderNavBadge" class="reminder-badge hidden" aria-label="Alerts needing attention">0</span></button><button type="button" class="tab" data-tab="childinfo">Child Information</button><button type="button" class="tab" data-tab="immunizations">Immunizations <span id="gwgImmMainBadge" class="reminder-badge hidden" aria-label="Immunization alerts"></span></button><button type="button" class="tab" data-tab="parentmessages">Parent Messages</button><button type="button" class="tab" data-tab="parentforms">Parent Forms <span id="pfMainCount" class="reminder-badge hidden" aria-label="Forms awaiting approval"></span></button>
 </nav>
 <nav class="noprint" id="ledgerNavigation" aria-label="Ledger sections">
 <button class="tab primary" data-tab="dashboard">Dashboard</button><button class="tab" data-tab="children">Children</button><button class="tab" data-tab="rates">Rates</button><button class="tab" data-tab="entry">Charges & Payments</button><button class="tab" data-tab="transfers">Transfers</button><button class="tab" data-tab="bulkimport">Bulk Ledger Entry</button><button class="tab" data-tab="reports">Reports</button><button class="tab" data-tab="invoices">Invoices</button>
@@ -3982,8 +3982,8 @@ child.addEventListener('change',load);panel.addEventListener('toggle',()=>{if(pa
 const E=id=>document.getElementById(id),nav=E('gwgImmNav');let seq=0;
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function badge(key,n,color,label){const b=nav.querySelector('[data-imm-pane="'+key+'"]');let x=b.querySelector('.gwgImmBadge');if(!x){x=document.createElement('span');x.className='gwgImmBadge';b.append(x);}x.hidden=!n;x.textContent=n||'';x.style.background=color;x.title=label;b.setAttribute('aria-label',b.firstChild.textContent+(n?' — '+n+' '+label:''));}
-function clear(){for(const b of nav.querySelectorAll('.gwgImmBadge'))b.hidden=true;}
-async function refreshBadges(){const token=++seq;clear();if(!sb||!user)return;try{
+function clear(){for(const b of nav.querySelectorAll('.gwgImmBadge'))b.hidden=true;E('gwgImmMainBadge').classList.add('hidden');}
+async function refreshBadges(){const token=++seq;if(!sb||!user){clear();return;}try{
 const [children,records,ver,comp,pending]=await Promise.all([
 sb.from('daycare_children').select('id,name,date_of_birth,child_status,last_day_of_care').eq('user_id',user.id).eq('active',true),
 sb.from('child_immunization_records').select('child_id,vaccine,dose,administered_on,exemption,notes').eq('user_id',user.id).limit(10000),
@@ -3996,15 +3996,15 @@ const attention=new Set(),urgent=new Set(),needs=new Set(),soon=new Set(),exempt
 for(const c of kids){const rec=(records.data||[]).filter(r=>r.child_id===c.id);if(!c.date_of_birth||!rec.length){needs.add(c.id);attention.add(c.id);}else for(const x of window.gwgImmunizationAlerts(c.date_of_birth,rec,(ver.data||[]).filter(v=>v.child_id===c.id))||[]){if(x.kind==='overdue'){urgent.add(c.id);attention.add(c.id);}else if(x.review||x.kind==='due_now'||x.kind==='missing'){needs.add(c.id);attention.add(c.id);}else if(x.kind==='soon'){soon.add(c.id);attention.add(c.id);}}
 if(rec.some(r=>r.vaccine==='ALL_REQUIRED'&&r.exemption&&r.notes!=='Signed certificate on file covering all required vaccines')){exemptReview.add(c.id);attention.add(c.id);}}
 for(const c of comp.data||[]){if(!ids.has(c.child_id))continue;if(c.attendance_restricted||(c.attendance_deadline&&c.attendance_deadline<date)){compliance.add(c.child_id);attention.add(c.child_id);if(c.attendance_restricted)restricted.add(c.child_id);}}
-const docs=(pending.data||[]).filter(d=>ids.has(d.child_id)).reduce((n,d)=>n+Number(d.pending_count||0),0);
+const pendingActive=(pending.data||[]).filter(d=>ids.has(d.child_id));const docs=pendingActive.reduce((n,d)=>n+Number(d.pending_count||0),0);const mainCount=new Set([...attention,...pendingActive.filter(d=>Number(d.pending_count)>0).map(d=>d.child_id)]).size;const main=E('gwgImmMainBadge');main.textContent=mainCount||'';main.classList.toggle('hidden',!mainCount);main.title=mainCount+' active children with immunization alerts or pending documents';
 badge('overview',attention.size,urgent.size||restricted.size?'#b91c1c':needs.size||compliance.size||exemptReview.size?'#a16207':'#16743b','children needing attention');
 badge('records',new Set([...urgent,...needs,...soon]).size,urgent.size?'#b91c1c':needs.size?'#a16207':'#16743b','children with vaccination alerts');
 badge('exemptions',exemptReview.size,'#a16207','children with full exemption documentation needing verification');
 badge('compliance',compliance.size,restricted.size?'#b91c1c':'#a16207','children with recorded restriction or passed deadline needing review');
 badge('submissions',docs,'#285da0','parent documents awaiting review');
 E('gwgImmBadgeStatus').textContent='Counts cover active children; preliminary alerts are not confirmed noncompliance.';
-}catch(e){if(token===seq)E('gwgImmBadgeStatus').textContent='Unable to update immunization counts: '+e.message;}}
-window.gwgRefreshImmBadges=refreshBadges;document.addEventListener('click',e=>{if(e.target.closest('#mainNavigation [data-tab="immunizations"],#gwgImmNav'))refreshBadges();},true);
+}catch(e){if(token===seq){clear();E('gwgImmBadgeStatus').textContent='Unable to update immunization counts: '+e.message;E('gwgImmMainBadge').textContent='!';E('gwgImmMainBadge').title='Immunization counts unavailable';E('gwgImmMainBadge').classList.remove('hidden');}}}
+window.gwgRefreshImmBadges=refreshBadges;document.addEventListener('click',e=>{if(e.target.closest('#mainNavigation [data-tab="immunizations"],#gwgImmNav'))refreshBadges();},true);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBadges();});setInterval(()=>{if(!document.hidden)refreshBadges();},60000);setTimeout(refreshBadges,1000);
 })();
 </script>
 </body></html>
