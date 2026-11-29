@@ -2778,8 +2778,8 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    E('trainCompleted').textContent=completed.toFixed(2);
    E('trainRequired').textContent=req===null?'Set hours':req===0?'Exempt / 0':req.toFixed(2);
    E('trainRemaining').textContent=req===null?'—':Math.max(0,req-completed).toFixed(2);
-   const expired=history.filter(t=>t.expires_on&&t.expires_on<today());
-   const soon=history.filter(t=>t.expires_on&&t.expires_on>=today()&&t.expires_on<=plusDays(today(),60));
+   const currentCertificates=window.gwgLatestExpiringTraining(history,today());const expired=currentCertificates.filter(t=>t.expires_on<today());
+   const soon=currentCertificates.filter(t=>t.expires_on>=today()&&t.expires_on<=plusDays(today(),60));
    const remaining=req===null?null:Math.max(0,req-completed);
    const messages=[`Training reminders for ${e.name} (${year})`];
    messages.push(req===null?'Annual requirement not set — enter weekly hours or an override.':remaining>0?`${remaining.toFixed(2)} annual training hours remaining (not necessarily overdue).`:'Annual hour target met for selected year.');
@@ -2789,7 +2789,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    E('trainReminderSummary').textContent=messages.join('  •  ');
    E('trainHistory').innerHTML=history.slice().sort((a,b)=>String(b.completed_on).localeCompare(String(a.completed_on))).map(t=>{
       const exp=t.expires_on;
-      const reminder=!exp?'—':exp<today()?'EXPIRED':exp<=plusDays(today(),60)?'Due within 60 days':'Current';
+      const superseded=exp&&t.completed_on<=today()&&history.some(n=>String(n.course_name||'').trim().toLowerCase().replace(/\s+/g,' ')===String(t.course_name||'').trim().toLowerCase().replace(/\s+/g,' ')&&n.completed_on>t.completed_on&&n.completed_on<=today());const reminder=!exp?'—':superseded?'Historical / renewed':t.completed_on>today()?'Future completion — not counted':exp<today()?'EXPIRED':exp<=plusDays(today(),60)?'Due within 60 days':'Current';
       return `<tr><td>${safe(t.course_name)}</td><td>${fmt(t.completed_on)}</td><td>${Number(t.clock_hours||0).toFixed(2)}</td><td>${t.counts_toward_annual?'Yes':'No'}</td><td>${fmt(exp)} — ${safe(reminder)}</td><td><button type="button" data-training-edit="${safe(t.id)}">Edit</button> <button type="button" data-training-delete="${safe(t.id)}" class="danger">Delete</button></td></tr>`;
    }).join('')||'<tr><td colspan="6">No training records for this employee.</td></tr>';
  }
@@ -3643,7 +3643,7 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
      else if(!rule.annual&&e.hire_date){const d=new Date(e.hire_date+'T12:00:00');d.setDate(d.getDate()+90);due=iso(d);}
      make('training',e.name,rule.title,due,rule.annual?(latest?'Annual renewal; last completed '+pretty(latest)+'.':'Annual training completion not recorded.'):'Required within 90 days of hire.',now,!due);
     }
-    for(const h of records.filter(h=>h.expires_on&&!/first\s*[- ]?\s*aid/i.test(h.course_name||'')&&!rules.some(rule=>rule.match.test(h.course_name||'')))){
+    for(const h of window.gwgLatestExpiringTraining(records,now).filter(h=>!/first\s*[- ]?\s*aid/i.test(h.course_name||'')&&!rules.some(rule=>rule.match.test(h.course_name||'')))){
      make('training',e.name,h.course_name||'Training certificate',h.expires_on,'Training or certificate expiration.',now);
     }
     const required=target(e);
@@ -4019,4 +4019,5 @@ window.gwgRefreshImmBadges=refreshBadges;document.addEventListener('click',e=>{i
 </script>
 <script>window.gwgEnrollmentDeadline=function(start){if(!/^\d{4}-\d{2}-\d{2}$/.test(start||''))return '';const d=new Date(start+'T12:00:00Z');if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==start)return '';d.setUTCDate(d.getUTCDate()+30);return d.toISOString().slice(0,10);};window.gwgEnrollmentReview=function(c,records,verified,today){if(!c)return null;const deadline=window.gwgEnrollmentDeadline(c.first_day_of_care);if(c.first_day_of_care&&c.first_day_of_care>today)return null;if(records.some(x=>x.vaccine==='ALL_REQUIRED'&&x.exemption&&x.notes==='Signed certificate on file covering all required vaccines'))return null;const alerts=c.date_of_birth?window.gwgImmunizationAlerts(c.date_of_birth,records,verified):[];const unresolved=!c.date_of_birth||!records.length||alerts.some(x=>x.review||x.kind==='overdue'||x.kind==='due_now'||(x.kind==='waiting'&&x.ageMinimumReached&&!x.confirmed));if(!unresolved)return null;return {deadline,passed:!!deadline&&deadline<today,missing:!deadline};};</script>
 <script>window.gwgCertWarningEnd=function(date){const d=new Date(date+'T12:00:00Z');if(!Number.isFinite(+d))return '';const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+2);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return d.toISOString().slice(0,10);};</script>
+<script>window.gwgLatestExpiringTraining=function(records,today){const key=t=>String(t.course_name||'').trim().toLowerCase().replace(/\s+/g,' ');const groups=new Map();for(const t of records){if(!t.completed_on||t.completed_on>today||!key(t))continue;const k=key(t),p=groups.get(k);if(!p||t.completed_on>p.completed_on||(t.completed_on===p.completed_on&&String(t.expires_on||'')>String(p.expires_on||'')))groups.set(k,t);}return [...groups.values()].filter(t=>t.expires_on);};</script>
 </body></html>
