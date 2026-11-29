@@ -2828,7 +2828,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    const update={employee_classification:E('trainClass').value,weekly_hours:h===''?null:Number(h),annual_hours_override:override===''?null:Number(override)};
    const {error}=await sb.from('daycare_employees').update(update).eq('id',selected).eq('user_id',user.id);
    if(error){E('trainClassStatus').textContent='Could not save: '+error.message;return;}
-   E('trainClassStatus').textContent='Classification saved.';await loadStaff();
+   E('trainClassStatus').textContent='Classification saved.';document.dispatchEvent(new CustomEvent('gwg:employees-changed'));
  });
  E('trainAdd').addEventListener('click',async()=>{
    if(!selected||!sb||!user){E('trainStatus').textContent='Select an employee first.';return;}
@@ -2844,7 +2844,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
     if(error)throw error;
     if(!data?.length)throw new Error('No record was changed. Please refresh and try again.');
     resetEdit();
-    await loadHistory();await loadOverview();E('trainStatus').textContent=wasEditing?'Training record updated.':'Training record saved.';
+    await loadHistory();await loadOverview();E('trainStatus').textContent=wasEditing?'Training record updated.':'Training record saved.';document.dispatchEvent(new CustomEvent('gwg:employees-changed'));
    }catch(err){E('trainStatus').textContent='Could not save training: '+err.message;}finally{btn.disabled=false;}
  });
  E('trainHistory').addEventListener('click',async event=>{
@@ -2860,7 +2860,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    btn.disabled=true;
    const {error}=await sb.from('daycare_employee_training_history').delete().eq('id',id).eq('employee_id',selected).eq('user_id',user.id);
    if(error){E('trainStatus').textContent='Could not delete: '+error.message;btn.disabled=false;return;}
-   if(editingId===id)resetEdit();await loadHistory();await loadOverview();E('trainStatus').textContent='Training record deleted.';
+   if(editingId===id)resetEdit();await loadHistory();await loadOverview();E('trainStatus').textContent='Training record deleted.';document.dispatchEvent(new CustomEvent('gwg:employees-changed'));
  });
  document.querySelector('#mainNavigation [data-tab="employees"]').addEventListener('click',()=>setTimeout(loadStaff,0));
 })();
@@ -3770,7 +3770,7 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
  $r('reminderCategory').addEventListener('change',()=>{immFilter=null;render();});$r('immReminderTabs').addEventListener('click',event=>{const b=event.target.closest('[data-imm-filter]');if(!b)return;immFilter=b.dataset.immFilter;$r('reminderCategory').value='immunizations';render();});
  document.querySelector('#mainNavigation [data-tab="reminders"]').addEventListener('click',refresh);
  $r('openRemindersFromDashboard').addEventListener('click',()=>$r('mainNavigation').querySelector('[data-tab="reminders"]').click());
- document.addEventListener('gwg:employees-changed',refresh);
+ document.addEventListener('gwg:employees-changed',()=>{if(!busy){refresh();return;}const timer=setInterval(()=>{if(!busy){clearInterval(timer);refresh();}},300);setTimeout(()=>clearInterval(timer),30000);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastLoaded>15*60*1000)refresh();});
  // Wait for sign-in and load, without changing any existing authentication handlers.
  const poll=setInterval(()=>{if(sb&&user&&Date.now()-lastLoaded>15*60*1000)refresh();},60*1000);
