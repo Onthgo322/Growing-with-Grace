@@ -920,6 +920,7 @@ $('childBirthdate').addEventListener('input', updateChildRatePreview);
 window.updateChildBillingFlag=async function(id,field,checked,input){
  const child=children.find(c=>String(c.id)===String(id));
  if(!child)return;
+ if(checked&&child.non_billable&&(field==='auto_weekly_billing'||field==='receives_ccap')){input.checked=false;return alert('Non-billable children are excluded from billing.');}
  if(field==='auto_weekly_billing'&&checked&&child.receives_ccap===true){input.checked=false;return alert('CCAP children cannot be enrolled in automatic weekly billing.');}
  input.disabled=true;
  const changes={[field]:checked};
@@ -991,7 +992,7 @@ function renderChildren() {
         <td>${weekly.toFixed(2)}</td>
         <td>${(weekly / 5).toFixed(2)}</td>
         <td><input type="checkbox" aria-label="Receives CCAP for ${esc(c.name)}" ${c.receives_ccap===true?'checked':''} onchange="updateChildBillingFlag(\'${c.id}\',\'receives_ccap\',this.checked,this)"></td>
-        <td><input type="checkbox" aria-label="Automatic weekly billing for ${esc(c.name)}" ${c.auto_weekly_billing===true?'checked':''} ${c.receives_ccap===true?'disabled title="CCAP children are excluded"':''} onchange="updateChildBillingFlag(\'${c.id}\',\'auto_weekly_billing\',this.checked,this)"></td>
+        <td><input type="checkbox" aria-label="Automatic weekly billing for ${esc(c.name)}" ${c.auto_weekly_billing===true?'checked':''} ${c.non_billable===true?'disabled title="Non-billable child"':c.receives_ccap===true?'disabled title="CCAP children are excluded"':''} onchange="updateChildBillingFlag(\'${c.id}\',\'auto_weekly_billing\',this.checked,this)"></td>
         <td>
           <button onclick="editChild('${c.id}')">Edit</button>
           <button type="button" onclick="editChildParents('${c.id}')">Parents</button>
@@ -1656,7 +1657,7 @@ $('splitSave').onclick=async()=>{
  splitReset();$('splitStatus').textContent='Saved '+(data?.length||records.length)+' payment entries totaling '+money(d.totalCents/100)+'.';await loadAll();
  }catch(e){$('splitStatus').textContent='Could not confirm save: '+String(e.message||e)+'. Check recent entries before retrying.'}finally{btn.disabled=false}
 };
-function renderSelects(){splitChildrenOptions();const recentChild=$('txRecentChild')?.value||'';let childOpts=children.map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.rate_category)}</option>`).join('');$('txChild').innerHTML='<option value="">— Select a child —</option>'+childOpts;$('transferFrom').innerHTML='<option value="">Select child</option>'+childOpts;$('transferTo').innerHTML='<option value="">Select child</option>'+childOpts;$('txChild').value='';$('reportChild').innerHTML='<option value="">All children</option>'+childOpts;$('txRecentChild').innerHTML='<option value="">— Select a child —</option>'+childOpts;if(recentChild&&children.some(c=>String(c.id)===String(recentChild)))$('txRecentChild').value=recentChild;$('txRecentChild').onchange=renderTx;$('invoiceChild').innerHTML='<option value="">Select a child</option>'+childOpts;$('bulkChild').innerHTML='<option value="">Select a child</option>'+childOpts}
+function renderSelects(){splitChildrenOptions();const recentChild=$('txRecentChild')?.value||'';let childOpts=children.map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.rate_category)}</option>`).join('');$('txChild').innerHTML='<option value="">— Select a child —</option>'+childOpts;$('transferFrom').innerHTML='<option value="">Select child</option>'+childOpts;$('transferTo').innerHTML='<option value="">Select child</option>'+childOpts;$('txChild').value='';$('reportChild').innerHTML='<option value="">All children</option>'+childOpts;$('txRecentChild').innerHTML='<option value="">— Select a child —</option>'+childOpts;if(recentChild&&children.some(c=>String(c.id)===String(recentChild)))$('txRecentChild').value=recentChild;$('txRecentChild').onchange=renderTx;$('invoiceChild').innerHTML='<option value="">Select a child</option>'+children.filter(c=>!c.non_billable).map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.rate_category)}</option>`).join('');$('bulkChild').innerHTML='<option value="">Select a child</option>'+childOpts}
 
  
  function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -2313,7 +2314,7 @@ function refreshFamilyInvoiceChildren(){
  const selected=new Set([...host.querySelectorAll('input:checked')].map(x=>x.value));
  const selectedChild=children.find(c=>String(c.id)===$('invoiceChild').value);
  const parents=new Set([selectedChild?.parent1_name,selectedChild?.parent2_name].filter(Boolean).map(x=>String(x).trim().toLowerCase()));
- const candidates=children.filter(c=>c.active!==false).slice().sort((a,b)=>{
+ const candidates=children.filter(c=>c.active!==false&&!c.non_billable).slice().sort((a,b)=>{
   const score=c=>[c.parent1_name,c.parent2_name].some(x=>parents.has(String(x||'').trim().toLowerCase()))?1:0;
   return score(b)-score(a)||String(a.name).localeCompare(String(b.name));
  });
@@ -2339,7 +2340,7 @@ function renderCombinedFamilyInvoice(){
  const from=$('invoiceFrom').value,to=$('invoiceTo').value;
  if(!from||!to||from>to)return alert('Select a valid billing period.');
  const ids=[...$('familyInvoiceChildren').querySelectorAll('input:checked')].map(x=>x.value);
- const selected=children.filter(c=>ids.includes(String(c.id)));
+ const selected=children.filter(c=>!c.non_billable&&ids.includes(String(c.id)));
  if(!selected.length)return alert('Select at least one child.');
  const billingDate=invoiceServiceDate;
  const impact=t=>t.entry_type==='Charge'?Number(t.amount||0):t.entry_type==='Payment'?-Number(t.amount||0):t.entry_type==='Credit / Adjustment'?(String(t.category||'').trim()==='Transfer Debit'?1:-1)*Number(t.amount||0):0;
@@ -2365,7 +2366,7 @@ $('generateInvoice').onclick=()=>{
   const child=children.find(c=>String(c.id)===$('invoiceChild').value);
   const from=$('invoiceFrom').value;
   const to=$('invoiceTo').value;
-  if(!child)return alert('Please select a child.');
+  if(!child||child.non_billable)return alert('Please select a billable child.');
   if(!from||!to)return alert('Please select the start and end dates.');
   if(from>to)return alert('The start date must be before the end date.');
   // Invoice periods follow the transaction's billing-period start when available,
@@ -4067,7 +4068,7 @@ const E=id=>document.getElementById(id),page=E('page-classrooms'),nav=E('gwgClas
 function node(tag,txt){const n=document.createElement(tag);n.textContent=txt??'';return n;}
 function clear(){seq++;rooms=[];kids=[];selected='';tabs.replaceChildren();host.replaceChildren();status.textContent='';}
 function render(){tabs.replaceChildren();host.replaceChildren();for(const r of rooms){const count=kids.filter(k=>k.regular_classroom_id===r.id).length;const b=node('button',r.name+' · '+count);b.type='button';b.classList.toggle('primary',r.id===selected);b.onclick=()=>{selected=r.id;render();};tabs.append(b);}
-const r=rooms.find(x=>x.id===selected);if(!r)return;const list=kids.filter(k=>k.regular_classroom_id===r.id);host.append(node('h3',r.name+' — '+list.length+' enrolled'));host.append(node('p',(r.is_float_room?'All-age float room · ':'')+'Capacity: '+(r.capacity??'Not set')+' · Live attendance: not connected'));for(const k of list){const p=node('div',k.name);p.style.padding='8px 0';p.style.borderBottom='1px solid #eee';host.append(p);}if(!list.length)host.append(node('p','No regular assignments.'));}
-async function load(){const uid=user?.id;if(!uid||!sb){clear();status.textContent='Sign in to view classrooms.';return;}const token=++seq;status.textContent='Loading classrooms…';tabs.replaceChildren();host.replaceChildren();try{const a=await sb.from('parent_message_admins').select('user_id').eq('user_id',uid).maybeSingle();if(a.error||!a.data)throw Error('Administrator access required.');const [r,k]=await Promise.all([sb.from('gwg_classrooms').select('id,name,capacity,is_float_room').eq('user_id',uid).eq('enabled',true).order('name'),sb.from('daycare_children').select('id,name,regular_classroom_id').eq('user_id',uid).eq('active',true).eq('child_status','Active').not('regular_classroom_id','is',null).order('name')]);if(r.error||k.error)throw Error((r.error||k.error).message);if(token!==seq||user?.id!==uid)return;rooms=r.data||[];kids=k.data||[];if(!rooms.some(x=>x.id===selected))selected=rooms[0]?.id||'';render();status.textContent=kids.length+' children with regular classroom assignments.';}catch(e){if(token===seq&&user?.id===uid){tabs.replaceChildren();host.replaceChildren();status.textContent=e.message||'Unable to load classrooms.';}}}
+const r=rooms.find(x=>x.id===selected);if(!r)return;const list=kids.filter(k=>k.regular_classroom_id===r.id);host.append(node('h3',r.name+' — '+list.length+' enrolled'));host.append(node('p',(r.is_float_room?'All-age float room · ':'')+'Capacity: '+(r.capacity??'Not set')+' · Live attendance: not connected'));for(const k of list){const p=node('div',k.name+(k.non_billable?' — Non-Billable':''));p.style.padding='8px 0';p.style.borderBottom='1px solid #eee';host.append(p);}if(!list.length)host.append(node('p','No regular assignments.'));}
+async function load(){const uid=user?.id;if(!uid||!sb){clear();status.textContent='Sign in to view classrooms.';return;}const token=++seq;status.textContent='Loading classrooms…';tabs.replaceChildren();host.replaceChildren();try{const a=await sb.from('parent_message_admins').select('user_id').eq('user_id',uid).maybeSingle();if(a.error||!a.data)throw Error('Administrator access required.');const [r,k]=await Promise.all([sb.from('gwg_classrooms').select('id,name,capacity,is_float_room').eq('user_id',uid).eq('enabled',true).order('name'),sb.from('daycare_children').select('id,name,regular_classroom_id,non_billable').eq('user_id',uid).eq('active',true).eq('child_status','Active').not('regular_classroom_id','is',null).order('name')]);if(r.error||k.error)throw Error((r.error||k.error).message);if(token!==seq||user?.id!==uid)return;rooms=r.data||[];kids=k.data||[];if(!rooms.some(x=>x.id===selected))selected=rooms[0]?.id||'';render();status.textContent=kids.length+' children with regular classroom assignments.';}catch(e){if(token===seq&&user?.id===uid){tabs.replaceChildren();host.replaceChildren();status.textContent=e.message||'Unable to load classrooms.';}}}
 nav.onclick=()=>{document.querySelectorAll('.tabpage').forEach(p=>p.classList.toggle('hidden',p!==page));E('ledgerNavigation').classList.add('hidden');document.querySelectorAll('#mainNavigation .tab').forEach(b=>b.classList.toggle('primary',b===nav));load();};E('gwgRoomsRefresh').onclick=load;document.addEventListener('click',e=>{const b=e.target.closest('#mainNavigation button');if(b&&b!==nav)nav.classList.remove('primary');});setInterval(()=>{const uid=user?.id||'';if(uid!==owner){owner=uid;clear();if(uid&&!page.classList.contains('hidden'))load();}},500);
 })();</script></body></html>
