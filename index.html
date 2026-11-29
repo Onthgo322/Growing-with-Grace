@@ -2750,7 +2750,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
  E('trainYear').value=new Date().getFullYear();
  E('trainCompletedOn').value=today();
  function requirement(e){
-   if(!e)return null;
+   if(!e)return null;const year=Number(E('trainYear').value);if(e.annual_hours_override===null||e.annual_hours_override===undefined||e.annual_hours_override===''){if(e.hire_date&&Number(e.hire_date.slice(0,4))>=year)return 0;}
    if(e.annual_hours_override!==null&&e.annual_hours_override!==undefined&&e.annual_hours_override!=='')return Number(e.annual_hours_override);
    if(['substitute','emergency'].includes(e.employee_classification))return 0;
    if(e.employee_classification==='director')return 10;
@@ -2764,7 +2764,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    const {data,error}=await sb.from('daycare_employee_training_history').select('employee_id,completed_on,clock_hours,counts_toward_annual').eq('user_id',user.id).gte('completed_on',year+'-01-01').lte('completed_on',year+'-12-31');
    if(error){E('trainOverviewStatus').textContent='Could not load overview: '+error.message;return;}
    const sums=new Map();for(const t of data||[]){if(t.counts_toward_annual&&t.completed_on<=today())sums.set(String(t.employee_id),(sums.get(String(t.employee_id))||0)+Number(t.clock_hours||0));}const groups=[['Target met','#dcfce7','#166534',0],['Hours remaining','#fff3cd','#854d0e',0],['Setup needed','#f3e8ff','#63488c',0]];for(const e of staff){const req=requirement(e),done=sums.get(String(e.id))||0;groups[req===null?2:done>=req?0:1][3]++;}const summary=E('gwgTrainSummary');summary.replaceChildren();for(const [label,bg,fg,n] of groups){const span=document.createElement('span');span.textContent=label+' ('+n+')';span.style.cssText='border-radius:6px;padding:5px 9px;font-weight:700;background:'+bg+';color:'+fg;summary.append(span);}
-   E('trainOverviewRows').innerHTML=staff.map(e=>{const completed=sums.get(String(e.id))||0,required=requirement(e),remaining=required===null?null:Math.max(0,required-completed);const status=required===null?'Set required hours':remaining>0?'Hours remaining':'Target met';const bg=required===null?'#e7ddf5':remaining>0?'#fff0c5':'#e5f4e8';const fg=required===null?'#624184':remaining>0?'#805700':'#225a32';return `<tr><td>${safe(e.name)}</td><td>${safe(e.weekly_hours??"Not set")}</td><td>${completed.toFixed(2)}</td><td>${required===null?'Not set':required.toFixed(2)}</td><td>${remaining===null?'—':remaining.toFixed(2)}</td><td><span style="display:inline-block;padding:5px 9px;border-radius:7px;background:${bg};color:${fg};font-weight:700">${status}</span></td><td><button type="button" data-train-setup="${safe(e.id)}">Edit hours</button></td></tr>`;}).join('')||'<tr><td colspan="7">No employees added yet.</td></tr>';
+   E('trainOverviewRows').innerHTML=staff.map(e=>{const completed=sums.get(String(e.id))||0,required=requirement(e),remaining=required===null?null:Math.max(0,required-completed);const firstYear=e.hire_date&&Number(e.hire_date.slice(0,4))>=Number(year)&&(e.annual_hours_override===null||e.annual_hours_override===undefined||e.annual_hours_override==='');const status=firstYear?'New hire year — separate requirements':required===null?'Set required hours':remaining>0?'Hours remaining':'Target met';const bg=required===null?'#e7ddf5':remaining>0?'#fff0c5':'#e5f4e8';const fg=required===null?'#624184':remaining>0?'#805700':'#225a32';return `<tr><td>${safe(e.name)}</td><td>${safe(e.weekly_hours??"Not set")}</td><td>${completed.toFixed(2)}</td><td>${required===null?'Not set':required.toFixed(2)}</td><td>${remaining===null?'—':remaining.toFixed(2)}</td><td><span style="display:inline-block;padding:5px 9px;border-radius:7px;background:${bg};color:${fg};font-weight:700">${status}</span></td><td><button type="button" data-train-setup="${safe(e.id)}">Edit hours</button></td></tr>`;}).join('')||'<tr><td colspan="7">No employees added yet.</td></tr>';
    E('trainOverviewStatus').textContent=staff.length+' employee(s) shown for '+year+'. Hours remaining does not necessarily mean overdue.';
  }
  function show(){
@@ -2776,7 +2776,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
    const completed=history.filter(t=>String(t.completed_on||'').startsWith(year)&&t.completed_on<=today()&&t.counts_toward_annual).reduce((sum,t)=>sum+Number(t.clock_hours||0),0);
    const req=requirement(e);
    E('trainCompleted').textContent=completed.toFixed(2);
-   E('trainRequired').textContent=req===null?'Set hours':req===0?'Exempt / 0':req.toFixed(2);
+   E('trainRequired').textContent=req===null?'Set hours':req===0?'No annual hours target / 0':req.toFixed(2);
    E('trainRemaining').textContent=req===null?'—':Math.max(0,req-completed).toFixed(2);
    const currentCertificates=window.gwgLatestExpiringTraining(history,today());const expired=currentCertificates.filter(t=>t.expires_on<today());
    const soon=currentCertificates.filter(t=>t.expires_on>=today()&&t.expires_on<=plusDays(today(),60));
@@ -3577,6 +3577,7 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
  const pretty=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-US'):'Not recorded';
  let alerts=[],busy=false,lastLoaded=0;
  function target(e){
+  if((e.annual_hours_override===null||e.annual_hours_override===undefined||e.annual_hours_override==='')&&e.hire_date&&e.hire_date.slice(0,4)>=today().slice(0,4))return 0;
   if(e.annual_hours_override!==null&&e.annual_hours_override!==undefined&&e.annual_hours_override!=='')return Number(e.annual_hours_override);
   if(['substitute','emergency'].includes(e.employee_classification))return 0;
   if(e.employee_classification==='director')return 10;
