@@ -3983,10 +3983,11 @@ const E=id=>document.getElementById(id),nav=E('gwgImmNav');let seq=0;
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function badge(key,n,color,label){const b=nav.querySelector('[data-imm-pane="'+key+'"]');let x=b.querySelector('.gwgImmBadge');if(!x){x=document.createElement('span');x.className='gwgImmBadge';b.append(x);}x.hidden=!n;x.textContent=n||'';x.style.background=color;x.title=label;b.setAttribute('aria-label',b.firstChild.textContent+(n?' — '+n+' '+label:''));}
 function clear(){for(const b of nav.querySelectorAll('.gwgImmBadge'))b.hidden=true;E('gwgImmMainBadge').classList.add('hidden');}
+async function allImmRecords(owner){const data=[];for(let offset=0;;offset+=500){const page=await sb.from('child_immunization_records').select('child_id,vaccine,dose,administered_on,exemption,notes').eq('user_id',owner).order('id').range(offset,offset+499);if(page.error)return page;data.push(...(page.data||[]));if(!page.data||page.data.length<500)return {data,error:null};}}
 async function refreshBadges(){const token=++seq;if(!sb||!user){clear();return;}try{
 const [children,records,ver,comp,pending]=await Promise.all([
 sb.from('daycare_children').select('id,name,date_of_birth,child_status,last_day_of_care,first_day_of_care').eq('user_id',user.id).eq('active',true),
-sb.from('child_immunization_records').select('child_id,vaccine,dose,administered_on,exemption,notes').eq('user_id',user.id).limit(10000),
+allImmRecords(user.id),
 sb.from('child_immunization_verifications').select('*').eq('user_id',user.id),
 sb.from('child_immunization_compliance').select('child_id,attendance_deadline,attendance_restricted').eq('user_id',user.id),
 sb.rpc('pending_parent_immunization_documents')]);
