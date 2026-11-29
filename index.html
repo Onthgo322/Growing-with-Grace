@@ -2686,7 +2686,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
   if(!sb||!user){el('empStatus').textContent='Sign in first.';return;}
   const name=el('empName').value.trim(),hire=el('empHire').value,issue=el('empCprIssue').value,expires=el('empCprExpiry').value;
   if(!name||!hire){el('empStatus').textContent='Enter employee name and hire date.';return;}
-  if(issue&&expires&&expires<issue){el('empStatus').textContent='CPR expiration must be after the issue date.';return;}
+  if(issue&&issue>localToday()){el('empStatus').textContent='CPR issue date cannot be in the future.';return;}if(issue&&expires&&expires<issue){el('empStatus').textContent='CPR expiration must be after the issue date.';return;}
   const btn=el('empSave');btn.disabled=true;
   try{
    const wasEditing=Boolean(editingEmployeeId);
@@ -2833,7 +2833,7 @@ selected=null;await loadAll();status.textContent='All '+count+' duplicate remova
  E('trainAdd').addEventListener('click',async()=>{
    if(!selected||!sb||!user){E('trainStatus').textContent='Select an employee first.';return;}
    const course=E('trainCourse').value.trim(),date=E('trainCompletedOn').value,expiry=E('trainExpires').value,hours=Number(E('trainHours').value);
-   if(!course||!date||!Number.isFinite(hours)||hours<0){E('trainStatus').textContent='Enter a course, completion date, and valid hours.';return;}
+   if(!course||!date||!Number.isFinite(hours)||hours<0){E('trainStatus').textContent='Enter a course, completion date, and valid hours.';return;}if(date>today()){E('trainStatus').textContent='Completion date cannot be in the future. Save the course after it has been completed.';return;}
    if(expiry&&expiry<date){E('trainStatus').textContent='Expiration must not be before completion.';return;}
    const btn=E('trainAdd');btn.disabled=true;
    try{
@@ -3822,7 +3822,7 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
   for(const e of staff.data||[]){
    const h=(hist.data||[]).find(h=>h.employee_id===e.id&&/first[\s_-]*aid/i.test(h.course_name||'')&&h.completed_on&&h.completed_on<=today);
    const completed=p==='cpr'?e.cpr_issued_on:h?.completed_on,expiry=p==='cpr'?e.cpr_expires_on:h?.expires_on;
-   const state=!expiry||!completed?'Missing':expiry<today?'Expired':expiry===today?'Due today':expiry<=warning?'Due soon':'Current';counts[state]++;const tr=document.createElement('tr');
+   const state=expiry&&expiry<today?'Expired':!expiry||!completed||completed>today?'Missing':expiry===today?'Due today':expiry<=warning?'Due soon':'Current';counts[state]++;const tr=document.createElement('tr');
    for(const v of [e.name,completed||'Not recorded',expiry||'Not recorded']){const td=document.createElement('td');td.textContent=v;tr.append(td);}const statusCell=document.createElement('td'),tag=document.createElement('span');tag.textContent=state;tag.style.cssText='display:inline-block;border-radius:6px;padding:4px 8px;font-weight:700;background:'+colors[state][0]+';color:'+colors[state][1];statusCell.append(tag);tr.append(statusCell);
    const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='Edit';td.append(b);tr.append(td);
    b.onclick=async()=>{try{
