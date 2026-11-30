@@ -187,7 +187,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" onclick="(function(){const u=new URL(window.location.href);u.searchParams.set('refresh',Date.now().toString());window.location.assign(u.toString());})()" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.11.30.5</span></div></div></header>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" onclick="(function(){const u=new URL(window.location.href);u.searchParams.set('refresh',Date.now().toString());window.location.assign(u.toString());})()" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.11.30.6</span></div></div></header>
 <script>(function(){const params=new URLSearchParams(window.location.search);if(params.has('refresh')){const t=Number(params.get('refresh'));if(Number.isFinite(t)&&t>0){const label=document.getElementById('refreshAppTime');if(label)label.textContent='Last refreshed: '+new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});}}})();</script>
 <main>
 <div class="notice"><strong>Important:</strong> This app is designed to store records in your Supabase project so you can access them on more than one device. Sign in with the same account on each device. Keep your Supabase publishable key private to your own setup; never use a service-role/secret key here.</div>
@@ -4133,5 +4133,22 @@ history.onclick=refresh;let owner='';setInterval(()=>{const uid=user?.id||'';if(
 const page=document.getElementById('page-incident-log');if(page){const s=document.createElement('p');s.id='gwg-official-pdf-status';s.setAttribute('role','status');const b=document.createElement('button');b.type='button';b.textContent='Process pending official PDFs';b.onclick=()=>processOfficialIncidentPDFs(true);page.insertBefore(b,page.firstChild);page.insertBefore(s,page.firstChild);}
 setInterval(()=>{if(user?.id!==lastUser){const s=document.getElementById('gwg-official-pdf-status');if(s)s.textContent='';}void processOfficialIncidentPDFs();},15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void processOfficialIncidentPDFs(true);});
+})();
+</script><style>
+#gwgCategoryNav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 5px}#gwgCategoryNav button{flex:1 1 auto;min-height:44px}#gwgCategoryNav button[aria-expanded=true]{background:var(--purple);color:white}
+#mainNavigation>button.gwg-category-hidden,#mainNavigation>button[hidden]{display:none!important}
+#mainNavigation{margin:5px 0 10px;padding:8px;border:1px solid var(--line);border-radius:10px}
+#familyInvoiceChildren label{display:flex!important;align-items:center;justify-content:flex-start;gap:10px;padding:8px 10px!important;margin:0!important;border-radius:7px;cursor:pointer;min-height:38px}
+#familyInvoiceChildren label input[type=checkbox]{width:18px!important;height:18px!important;flex:0 0 18px;margin:0!important;padding:0!important}
+#familyInvoiceChildren label:has(input:checked){background:#eef7ee}
+</style><script>
+(()=>{const nav=document.getElementById('mainNavigation');if(!nav)return;
+const groups=[['Billing','Ledger','CCAP Imports','Parent Billing Access'],['Children','Child Information','Immunizations','Incident Log Book','Photo Permissions'],['Staff','Attendance','Employees'],['Classrooms & Meals','Classrooms','CACFP'],['Families','Parent Messages','Parent Forms'],['Administration','Reminders','Business Settings']];
+const bar=document.createElement('div');bar.id='gwgCategoryNav';bar.className='noprint';nav.before(bar);
+function groupOf(b){const copy=b.cloneNode(true);copy.querySelectorAll('.reminder-badge').forEach(x=>x.remove());const name=copy.textContent.trim();const i=groups.findIndex(g=>g.slice(1).some(s=>name===s||name.startsWith(s+' (')));return i<0?5:i;}
+let current=0;const buttons=groups.map((g,i)=>{const b=document.createElement('button');b.type='button';b.textContent=g[0];b.setAttribute('aria-controls','mainNavigation');b.onclick=()=>{current=i;render();const first=[...nav.children].find(x=>x.tagName==='BUTTON'&&!x.hidden&&!x.classList.contains('hidden')&&groupOf(x)===i);if(first)first.click();};bar.append(b);return b;});
+function render(){const all=[...nav.children].filter(x=>x.tagName==='BUTTON');for(const b of all){const hide=groupOf(b)!==current;if(b.classList.contains('gwg-category-hidden')!==hide)b.classList.toggle('gwg-category-hidden',hide);}buttons.forEach((b,i)=>{b.setAttribute('aria-expanded',String(i===current));const count=all.filter(x=>!x.hidden&&groupOf(x)===i).flatMap(x=>[...x.querySelectorAll('.reminder-badge:not(.hidden)')]).reduce((a,x)=>a+(Number(x.textContent.trim())||0),0);const t=groups[i][0]+(count?' ('+count+')':'');if(b.textContent!==t)b.textContent=t;});}
+document.addEventListener('click',e=>{const b=e.target.closest?.('#mainNavigation > button');if(b){current=groupOf(b);render();}},true);
+new MutationObserver(render).observe(nav,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','class']});render();
 })();
 </script></body></html>
