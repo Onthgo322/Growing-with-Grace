@@ -74,7 +74,7 @@ async function load(){
     await load();status(archived?'Message restored to Inbox.':'Message moved to Archived Messages.');
    }catch(e){status('Archive did not complete: '+(e.message||String(e)));action.disabled=false;}
   };
-  d.append(meta,body,action);E('thread').append(d);
+  d.append(meta,body,action);E('thread').append(d);if(m.sender_id!==currentUser.id&&typeof IntersectionObserver!=='undefined'){const f=family,u=currentUser.id;const observer=new IntersectionObserver(entries=>{if(f!==family||u!==currentUser?.id||!d.isConnected){observer.disconnect();return;}if(document.hidden||!entries.some(x=>x.isIntersecting))return;observer.disconnect();void sb.rpc('gwg_message_mark_read',{f,messages:[m.id]});},{threshold:0.1});observer.observe(d);}
  }
  if(!visible.length)E('thread').textContent=messageView==='archived'?'No archived messages.':'No messages in Inbox.';
  const latest=(data||[]).filter(m=>m.sender_id!==currentUser.id).map(m=>m.created_at).sort().pop();
