@@ -29,6 +29,9 @@ h2{font-size:1.12rem;margin:0 0 12px}h3{font-size:1rem;margin:16px 0 8px}
 #page-dashboard .dashboard-metrics .metric strong{overflow-wrap:anywhere}
 @media(max-width:760px){#page-dashboard .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+/* Prevent iOS input zoom and horizontal overflow in the transaction amount field. */
+#txAmountField{min-width:0}
+#txAmount{font-size:16px;scroll-margin:16px}
 label{display:block;font-size:.88rem;font-weight:650;margin-bottom:4px}input,select,textarea{width:100%;padding:10px;border:1px solid #cfc5d8;border-radius:8px;background:white;font:inherit;color:inherit}textarea{min-height:65px}
 .field{margin-bottom:10px}.muted{color:#6c6572;font-size:.9rem}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.metric{background:var(--light);padding:12px;border-radius:10px}.metric strong{display:block;font-size:1.25rem}
 table{border-collapse:collapse;width:100%;font-size:.9rem}th,td{padding:8px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}th{background:#f7f3fb}
@@ -368,7 +371,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 <div class="field"><label>Entry type</label><select id="txType"><option>Charge</option><option>Payment</option><option>Credit / Adjustment</option></select></div>
 <div class="field"><label>Week starts</label><input type="date" id="weekStart" lang="en-US"></div>
 <div class="field"><label>Week ends</label><input type="date" id="weekEnd" lang="en-US"></div><div class="field"><label>Entry date (monthly CCAP)</label><input type="date" id="txEntryDate" lang="en-US"></div><div class="field"><label>Category</label><select id="txCategory"><option>Regular daycare</option><option>CCAP</option><option>Non-school day</option><option>Summer</option><option>Enrollment fee</option><option>Registration/insurance</option><option>Activity fee</option><option>Late pickup</option><option>Late payment fee</option><option>Other</option></select></div>
-<div class="field"><label>Payment method (payments only)</label><select id="payMethod"><option>Cash</option><option>Check</option><option>Cash App</option><option>Direct deposit</option><option>CCAP</option><option>Other</option></select></div><div class="field"><label>Amount ($)</label><input type="number" min="0" step=".01" id="txAmount"></div>
+<div class="field"><label>Payment method (payments only)</label><select id="payMethod"><option>Cash</option><option>Check</option><option>Cash App</option><option>Direct deposit</option><option>CCAP</option><option>Other</option></select></div><div class="field" id="txAmountField"><label for="txAmount">Amount ($)</label><input type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" id="txAmount"></div>
 <div class="field" id="checkNumberField" style="display:none"><label for="txCheckNumber">Check number (required for check payments)</label><input id="txCheckNumber" type="text" autocomplete="off" placeholder="e.g. 1085"></div><div class="field" id="ccapFlatField" style="grid-column:1/-1;display:none"><label><input type="checkbox" id="ccapFlatCharge" style="width:auto;margin-right:8px">One-time flat CCAP charge (enter amount manually, such as $150)</label></div><div class="field" id="ccapDayFields" style="display:grid"><label>School attendance days this month</label><input type="number" id="ccapSchoolDays" min="0" max="31" step="1" value="0"></div><div class="field" id="ccapNonSchoolField" style="display:none"><label>Non-school attandance days this month </label><input type="number" id="ccapNonSchoolDays" min="0" max="31" step="1" value="0"></div>
  <div class="field" id="ccapDaycareField" style="display:none"><label>Not school-aged attendance days this month (not in school)</label><input type="number" id="ccapDaycareDays" min="0" max="31" step="1" value="5"></div>
  <div class="field" style="grid-column:1/-1"><label>Notes / check number / details</label><textarea id="txNotes"></textarea></div></div>
@@ -730,11 +733,16 @@ $('signOutBtn').onclick=async()=>{const b=$('gwgVisibleLogout');if(b)b.disabled=
 let gwgSyncTimer=null;
 let gwgSyncBusy=false;
 let gwgSyncSignature='';
+// Avoid rebuilding the long ledger view while a transaction field has focus.
+function gwgEntryFieldFocused(){
+ const field=document.activeElement;
+ return !!field?.matches('#page-entry input, #page-entry select, #page-entry textarea');
+}
 function gwgCurrentSignature(){
  return JSON.stringify({children,rates,txs});
 }
 async function gwgSyncFromCloud(){
- if(gwgSyncBusy||!sb||!user||document.hidden)return;
+ if(gwgSyncBusy||!sb||!user||document.hidden||gwgEntryFieldFocused())return;
  gwgSyncBusy=true;
  try{
   const base=await Promise.all([
@@ -752,7 +760,7 @@ async function gwgSyncFromCloud(){
   }
   const nextChildren=base[0].data||[],nextRates=base[1].data||[];
   const signature=JSON.stringify({children:nextChildren,rates:nextRates,txs:all});
-  if(signature===gwgSyncSignature)return;
+  if(signature===gwgSyncSignature||gwgEntryFieldFocused())return;
   children=nextChildren;rates=nextRates;txs=all;gwgSyncSignature=signature;
   // Only refresh read-only views: do not clear selected children, forms or unsaved edits.
   renderDashboard();renderChildren();renderRates();renderTx();
@@ -1938,6 +1946,38 @@ const autoFillSavedRate=()=>{
   $('txAmount').value=Number(amount||0).toFixed(2);
 };
 ['txChild','txType','weekEnd','weekStart','txCategory'].forEach(id=>$(id).addEventListener('change',autoFillSavedRate));
+// iOS Safari can pan to the end of a long document when its decimal keyboard
+// first opens or after a keystroke. Keep the amount in the actual visible viewport.
+(function keepTransactionAmountVisible(){
+ const amount=$('txAmount');
+ let frame=0, timers=[];
+ function cancel(){
+  if(frame)cancelAnimationFrame(frame);
+  frame=0;
+  timers.forEach(clearTimeout);
+  timers=[];
+ }
+ function reveal(){
+  if(document.activeElement!==amount||amount.closest('.hidden'))return;
+  const viewport=window.visualViewport;
+  const top=(viewport?.offsetTop||0)+12;
+  const bottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-12;
+  const rect=amount.getBoundingClientRect();
+  if(rect.top>=top&&rect.bottom<=bottom)return;
+  const delta=(rect.top+rect.bottom)/2-(top+bottom)/2;
+  if(Number.isFinite(delta))window.scrollBy({top:delta,left:0,behavior:'instant'});
+ }
+ function schedule(){
+  if(document.activeElement!==amount)return;
+  cancel();
+  frame=requestAnimationFrame(()=>{frame=0;reveal();});
+  timers=[setTimeout(reveal,100),setTimeout(reveal,300)];
+ }
+ amount.addEventListener('focus',schedule);
+ amount.addEventListener('input',schedule);
+ amount.addEventListener('blur',cancel);
+ window.visualViewport?.addEventListener('resize',schedule);
+})();
 function toggleCheckNumberField(){
  const show=$('txType').value==='Payment'&&$('payMethod').value==='Check';
  $('checkNumberField').style.display=show?'':'none';
@@ -2135,6 +2175,8 @@ $('previewMissingWeekly').onclick=()=>{
     if(!child)return alert('Please select a child first.');
     const rawAmount=String($('txAmount').value||'').trim();
     if(!rawAmount)return alert('Enter the charge amount before saving. For a one-time CCAP charge, check the flat CCAP charge box and type 150.00.');
+    // The decimal keyboard is text-based; require an ordinary monetary decimal.
+    if(!/^[+-]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(rawAmount))return alert('Enter a valid dollar amount with up to two decimal places.');
     const amount=Number(rawAmount);
     const isAdjustment=$('txType').value==='Credit / Adjustment';
     if(!Number.isFinite(amount)||(isAdjustment?amount===0:amount<=0))return alert(isAdjustment?'Enter a non-zero positive or negative adjustment amount.':'Enter an amount greater than $0.00.');
