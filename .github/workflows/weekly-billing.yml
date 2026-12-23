@@ -1,8 +1,9 @@
 name: Automatic Friday childcare billing
 on:
   schedule:
-    # 18:00 UTC = 12 PM CST / 1 PM CDT; script verifies local Friday.
-    - cron: '0 18 * * 5'
+    # Friday primary run; Saturday and Sunday recovery at 12:15 PM Chicago time.
+    - cron: '15 12 * * 5,6,0'
+      timezone: 'America/Chicago'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -10,6 +11,9 @@ on:
         required: true
         type: boolean
         default: true
+concurrency:
+  group: gwg-weekly-billing
+  cancel-in-progress: false
 jobs:
   bill:
     runs-on: ubuntu-latest
