@@ -190,8 +190,22 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" onclick="(function(){const u=new URL(window.location.href);u.searchParams.set('refresh',Date.now().toString());window.location.assign(u.toString());})()" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.11.30.6</span></div></div></header>
-<script>(function(){const params=new URLSearchParams(window.location.search);if(params.has('refresh')){const t=Number(params.get('refresh'));if(Number.isFinite(t)&&t>0){const label=document.getElementById('refreshAppTime');if(label)label.textContent='Last refreshed: '+new Date(t).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});}}})();</script>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.23.4</span></div></div></header>
+<script>(function(){
+ const button=document.getElementById('refreshAppButton'),label=document.getElementById('refreshAppTime');
+ if(!button||!label)return;
+ const fmt=date=>date.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+ function ready(){button.disabled=false;button.textContent='↻ Refresh App';label.textContent='App loaded: '+fmt(new Date());}
+ ready();window.addEventListener('pageshow',ready);
+ button.addEventListener('click',function(){
+  button.disabled=true;button.textContent='Refreshing…';label.textContent='Loading latest app version…';
+  setTimeout(function(){
+   try{const u=new URL(window.location.href);u.searchParams.set('refresh',Date.now().toString());window.location.replace(u.toString());}
+   catch(e){window.location.reload();}
+  },50);
+  setTimeout(function(){if(button.disabled){button.disabled=false;button.textContent='↻ Refresh App';label.textContent='Refresh not confirmed. Try again or press Ctrl + Shift + R.';}},12000);
+ });
+})();</script>
 <main>
 <div class="notice"><strong>Important:</strong> This app is designed to store records in your Supabase project so you can access them on more than one device. Sign in with the same account on each device. Keep your Supabase publishable key private to your own setup; never use a service-role/secret key here.</div>
 <section class="panel" id="setup">
@@ -2115,7 +2129,9 @@ $('previewMissingWeekly').onclick=()=>{
         if(inactive&&!last){if(c.child_status!=='Archived')enrollmentReview.add(c.name);continue;}
         if(firstCare&&firstCare>weekEnd)continue;
         if(last&&last<weekStart)continue;
-        const already=txs.some(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start===weekStart&&t.week_end===weekEnd);
+        const careStart=firstCare&&firstCare>weekStart?firstCare:weekStart;
+        const careEnd=last&&last<weekEnd?last:weekEnd;
+        const already=txs.some(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&String(t.category||'').toUpperCase()!=='CCAP'&&((t.week_start===weekStart&&t.week_end===weekEnd)||(t.week_start===careStart&&t.week_end===careEnd)));
         if(already)continue;
         let category=c.rate_category;
         if(c.date_of_birth&&category!=='Before/After School Care'){
@@ -2149,7 +2165,7 @@ $('previewMissingWeekly').onclick=()=>{
       const ids=[...new Set(reviewedWeeklyRows.map(r=>r.childId))];
       const fresh=await sb.from('daycare_transactions').select('child_id,entry_type,category,week_start,week_end').in('child_id',ids).eq('entry_type','Charge').gte('week_start','2026-10-05');
       if(fresh.error)throw fresh.error;
-      const conflict=reviewedWeeklyRows.find(r=>fresh.data.some(t=>String(t.child_id)===String(r.childId)&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start===r.weekStart&&t.week_end===r.weekEnd));
+      const conflict=reviewedWeeklyRows.find(r=>fresh.data.some(t=>String(t.child_id)===String(r.childId)&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start<=r.weekEnd&&t.week_end>=r.weekStart));
       if(conflict)throw Error('A charge already exists for '+conflict.name+' during '+conflict.weekStart+'. Refresh the preview before saving.');
       const records=reviewedWeeklyRows.map(r=>({user_id:user.id,child_id:r.childId,week_start:r.weekStart,week_end:r.weekEnd,entry_date:r.entryDate,entry_type:'Charge',category:'Regular daycare',payment_method:null,amount:r.amount,notes:''}));
       const result=await sb.from('daycare_transactions').insert(records).select('id');
