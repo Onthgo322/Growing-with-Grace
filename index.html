@@ -2103,14 +2103,18 @@ $('previewMissingWeekly').onclick=()=>{
     // On Friday, include the upcoming Monday–Friday billing week in the preview.
     // Do not include future weeks earlier than Friday.
     const previewThroughMonday=now.getDay()===5?addDays(currentMonday,7):currentMonday;
-    const rows=[],unpriced=[];
+    const rows=[],unpriced=[],enrollmentReview=new Set();
     for(let monday=first;monday<=previewThroughMonday;monday=addDays(monday,7)){
       const weekStart=asISO(monday),weekEnd=asISO(addDays(monday,4)),entryDate=asISO(addDays(monday,-3));
       for(const c of children){
-        if(c.receives_ccap===true)continue;
-        const last=c.last_day_of_care||'';
+        if(c.receives_ccap===true||c.non_billable===true)continue;
+        // Explicit zero-rate records with recurring billing turned off are not missing a rate.
+        if(c.rate_type==='fixed'&&c.fixed_weekly_rate!=null&&String(c.fixed_weekly_rate).trim()!==''&&Number(c.fixed_weekly_rate)===0&&c.auto_weekly_billing===false)continue;
+        const firstCare=c.first_day_of_care||'',last=c.last_day_of_care||'';
+        const inactive=c.active===false||['Inactive','Archived'].includes(c.child_status);
+        if(inactive&&!last){if(c.child_status!=='Archived')enrollmentReview.add(c.name);continue;}
+        if(firstCare&&firstCare>weekEnd)continue;
         if(last&&last<weekStart)continue;
-        if(c.child_status==='Archived'&&!last)continue;
         const already=txs.some(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start===weekStart&&t.week_end===weekEnd);
         if(already)continue;
         let category=c.rate_category;
@@ -2123,13 +2127,14 @@ $('previewMissingWeekly').onclick=()=>{
         const rate=rates.filter(r=>r.category===category&&r.effective_date<=weekEnd).sort((a,b)=>b.effective_date.localeCompare(a.effective_date))[0];
         const amount=c.rate_type==='fixed'?Number(c.fixed_weekly_rate):rate?Number(rate.school_day)*(1-Number(c.employee_discount_percent||0)/100):NaN;
         if(!Number.isFinite(amount)||amount<=0){unpriced.push(c.name+' ('+weekStart+')');continue;}
-        rows.push({name:c.name,weekStart,weekEnd,entryDate,amount,partial:!!last&&last>=weekStart&&last<weekEnd});
+        rows.push({childId:c.id,name:c.name,weekStart,weekEnd,entryDate,amount,partial:!!last&&last>=weekStart&&last<weekEnd,partialFirst:!!firstCare&&firstCare>weekStart&&firstCare<=weekEnd});
       }
     }
-    reviewedWeeklyRows=rows.map(x=>({...x,childId:children.find(c=>c.name===x.name)?.id}));
-    $('saveMissingWeekly').classList.toggle('hidden',!rows.length||!!unpriced.length||rows.some(x=>x.partial));
+    reviewedWeeklyRows=rows.map(x=>({...x,partial:x.partial||x.partialFirst}));
+    $('saveMissingWeekly').classList.toggle('hidden',!rows.length||!!unpriced.length||rows.some(x=>x.partial||x.partialFirst));
     status.textContent=rows.length+' proposed missing weekly charge(s) for review. '+unpriced.length+' could not be priced. Nothing has been saved.';
-    output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Week of care</th><th>Friday entry</th><th>Estimated charge</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.weekStart)+' – '+esc(x.weekEnd)+'</td><td>'+esc(x.entryDate)+'</td><td>'+money(x.amount)+'</td><td>'+ (x.partial?'Partial last week — verify':'Verify enrollment and attendance')+'</td></tr>').join('')+'</tbody></table>':'<p>No missing weekly charges found by this preliminary review.</p>';
+    output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Week of care</th><th>Friday entry</th><th>Estimated charge</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.weekStart)+' – '+esc(x.weekEnd)+'</td><td>'+esc(x.entryDate)+'</td><td>'+money(x.amount)+'</td><td>'+ (x.partial?'Partial last week — verify':x.partialFirst?'Partial first week — verify':'Verify enrollment and attendance')+'</td></tr>').join('')+'</tbody></table>':'<p>No missing weekly charges found by this preliminary review.</p>';
+    if(enrollmentReview.size)output.innerHTML+='<p>Enrollment dates need review (not included in proposed charges): '+esc([...enrollmentReview].join(', '))+'.</p>';
     if(unpriced.length)output.innerHTML+='<p>Missing saved rate: '+esc(unpriced.slice(0,30).join(', '))+(unpriced.length>30?' and others':'')+'</p>';
   };
   $('saveMissingWeekly').onclick=async()=>{
