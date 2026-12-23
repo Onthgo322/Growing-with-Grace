@@ -190,7 +190,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.23.4</span></div></div></header>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.23.5</span></div></div></header>
 <script>(function(){
  const button=document.getElementById('refreshAppButton'),label=document.getElementById('refreshAppTime');
  if(!button||!label)return;
@@ -358,7 +358,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
  <div class="field"><label>Fixed weekly rate ($)</label><input type="number" id="childFixedRate" min="0" step="0.01" placeholder="Example: 200.00"></div>
  <button class="primary" id="addChild">Add child</button>
  </div>
-<h3>Current children</h3><p class="muted">Check CCAP for children receiving assistance. Automatic weekly billing remains inactive until the Friday scheduler is separately configured and tested. Both boxes start unchecked.</p><div class="tablewrap"><table><thead><tr><th>Name</th><th>Age</th><th>Category</th><th>Category check</th><th>Rate type</th><th>Employee discount</th><th>Weekly rate</th><th>Daily rate (÷ 5)</th><th>CCAP</th><th>Auto weekly billing</th><th>Action</th></tr></thead><tbody id="childrenRows"></tbody></table></div>
+<h3>Current children</h3><p class="muted">Check CCAP for children receiving assistance. Automatic weekly billing remains inactive until the Friday scheduler is separately configured and tested. Both boxes start unchecked.</p><div class="tablewrap"><table><thead><tr><th>Name</th><th>Age</th><th>Category</th><th>Category check</th><th>Rate type</th><th>Employee discount</th><th>Weekly rate</th><th>Daily rate (÷ 5)</th><th>CCAP</th><th>Auto weekly billing</th><th>Split by month</th><th>Action</th></tr></thead><tbody id="childrenRows"></tbody></table></div>
 <div style="margin-top:18px;border-top:1px solid #ddd;padding-top:12px">
 <h3>Review unwanted child records</h3>
 <p class="muted">Read-only review. Shows database record IDs and attached transaction counts. Nothing is deleted.</p>
@@ -943,11 +943,11 @@ $('childBirthdate').addEventListener('input', updateChildRatePreview);
 window.updateChildBillingFlag=async function(id,field,checked,input){
  const child=children.find(c=>String(c.id)===String(id));
  if(!child)return;
- if(checked&&child.non_billable&&(field==='auto_weekly_billing'||field==='receives_ccap')){input.checked=false;return alert('Non-billable children are excluded from billing.');}
- if(field==='auto_weekly_billing'&&checked&&child.receives_ccap===true){input.checked=false;return alert('CCAP children cannot be enrolled in automatic weekly billing.');}
+ if(checked&&child.non_billable&&['auto_weekly_billing','receives_ccap','split_billing_by_month'].includes(field)){input.checked=false;return alert('Non-billable children are excluded from billing.');}
+ if(['auto_weekly_billing','split_billing_by_month'].includes(field)&&checked&&child.receives_ccap===true){input.checked=false;return alert('CCAP children cannot be enrolled in automatic weekly billing.');}
  input.disabled=true;
  const changes={[field]:checked};
- if(field==='receives_ccap'&&checked)changes.auto_weekly_billing=false;
+ if(field==='receives_ccap'&&checked){changes.auto_weekly_billing=false;changes.split_billing_by_month=false;}
  const {error}=await sb.from('daycare_children').update(changes).eq('id',id).eq('user_id',user.id);
  input.disabled=false;
  if(error){
@@ -1016,6 +1016,7 @@ function renderChildren() {
         <td>${(weekly / 5).toFixed(2)}</td>
         <td><input type="checkbox" aria-label="Receives CCAP for ${esc(c.name)}" ${c.receives_ccap===true?'checked':''} onchange="updateChildBillingFlag(\'${c.id}\',\'receives_ccap\',this.checked,this)"></td>
         <td><input type="checkbox" aria-label="Automatic weekly billing for ${esc(c.name)}" ${c.auto_weekly_billing===true?'checked':''} ${c.non_billable===true?'disabled title="Non-billable child"':c.receives_ccap===true?'disabled title="CCAP children are excluded"':''} onchange="updateChildBillingFlag(\'${c.id}\',\'auto_weekly_billing\',this.checked,this)"></td>
+        <td><input type="checkbox" aria-label="Bill by service day; split charges by month for ${esc(c.name)}" title="Split tuition by service days when a week crosses calendar months" ${c.split_billing_by_month===true?'checked':''} ${c.non_billable===true||c.receives_ccap===true?'disabled':''} onchange="updateChildBillingFlag(\'${c.id}\',\'split_billing_by_month\',this.checked,this)"></td>
         <td>
           <button onclick="editChild('${c.id}')">Edit</button>
           <button type="button" onclick="editChildParents('${c.id}')">Parents</button>
@@ -1024,7 +1025,7 @@ function renderChildren() {
       </tr>`;
      
     })
-    .join('') || '<tr><td colspan="11">No children match this filter.</td></tr>';
+    .join('') || '<tr><td colspan="12">No children match this filter.</td></tr>';
 }
 
  
@@ -1262,9 +1263,9 @@ Object.keys(monthPaymentMethods).forEach(method => {
    
        
         // Show only weeks that overlap this month.
-        if (monday >= monthStart && monday <= monthEnd){
+        if ((monday >= monthStart && monday <= monthEnd)||(child.split_billing_by_month===true&&friday>=monthStart&&monday<monthStart&&(charges||payments||credits||ccapCharges))){
           rows += `<tr>
-            <td style="white-space:nowrap;line-height:1.05">${displayDate(from).slice(0,5)} – ${displayDate(to).slice(0,5)}</td>
+            <td style="white-space:nowrap;line-height:1.05">${displayDate(child.split_billing_by_month===true&&monday<monthStart?iso(monthStart):from).slice(0,5)} – ${displayDate(child.split_billing_by_month===true&&friday>monthEnd?iso(monthEnd):to).slice(0,5)}</td>
             <td>${money(charges)}</td>
 <td>${money(ccapCharges)}</td>
 <td>${money(methodTotals['Cash'])}</td>
@@ -2079,6 +2080,19 @@ window.deleteTransaction=async id=>{const t=txs.find(x=>String(x.id)===String(id
   }
 
   let reviewedWeeklyRows=[];
+  function splitMonthChargeSegments(start,end,entry,amount,split){
+    const cents=Math.round(amount*100);
+    if(!split)return [{weekStart:start,weekEnd:end,entryDate:entry,amount:cents/100,notes:''}];
+    const shift=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+    const segments=[];
+    for(let i=0;i<5;i++){
+      const day=shift(start,i),month=day.slice(0,7),daily=Math.round(cents*(i+1)/5)-Math.round(cents*i/5);
+      let s=segments[segments.length-1];
+      if(!s||s.weekStart.slice(0,7)!==month){s={weekStart:day,weekEnd:day,entryDate:entry.slice(0,7)===month?entry:day,amountCents:0};segments.push(s);}
+      s.weekEnd=day;s.amountCents+=daily;
+    }
+    return segments.map(({amountCents,...s})=>({...s,amount:amountCents/100,notes:'Calendar-month tuition allocation; weekly rate divided across five service weekdays.'}));
+  }
   
 $('runMonthlyAudit').onclick=()=>{
  const month=$('monthlyAuditMonth').value,status=$('monthlyAuditStatus'),output=$('monthlyAuditResults');
@@ -2089,14 +2103,28 @@ $('runMonthlyAudit').onclick=()=>{
  const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
  const mondays=[];
  for(let d=new Date(first);d<=last;d.setDate(d.getDate()+1)){if(d.getDay()===1&&d<=todayDate)mondays.push(iso(d));}
- if(!mondays.length){status.textContent='No daycare weeks have started in this month yet.';output.innerHTML='';return;}
+ if(todayDate<first){status.textContent='No daycare weeks have started in this month yet.';output.innerHTML='';return;}
  const isRegular=t=>String(t.category||'').trim().toLowerCase()==='regular daycare';
  const cents=rows=>rows.reduce((sum,t)=>sum+Math.round(Number(t.amount||0)*100),0);
  const rows=children.filter(c=>c.receives_ccap!==true&&c.child_status!=='Archived').map(c=>{
-  const weeks=mondays.filter(w=>!c.last_day_of_care||c.last_day_of_care>=w);
-  const charges=txs.filter(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&isRegular(t)&&weeks.includes(String(t.week_start||'')));
+  let periods=mondays.filter(w=>(!c.last_day_of_care||c.last_day_of_care>=w)&&(!c.first_day_of_care||c.first_day_of_care<=w)).map(w=>({start:w,end:w}));
+  const allCharges=txs.filter(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&isRegular(t));
+  let charges=allCharges.filter(t=>periods.some(p=>t.week_start===p.start));
+  if(c.split_billing_by_month===true){
+    periods=[];
+    let segment=null;
+    for(let d=new Date(first);d<=last;d.setDate(d.getDate()+1)){
+      const day=iso(d);
+      if(d.getDay()===0||d.getDay()===6){segment=null;continue;}
+      if(c.first_day_of_care&&day<c.first_day_of_care||c.last_day_of_care&&day>c.last_day_of_care)continue;
+      if(!segment){if(d>todayDate)break;segment={start:day,end:day};periods.push(segment);}
+      segment.end=day;
+    }
+    charges=allCharges.filter(t=>String(t.week_start||'').slice(0,7)===month);
+  }
   if(!charges.length)return null;
-  const missing=weeks.filter(w=>!charges.some(t=>String(t.week_start||'')===w));
+  const missing=periods.filter(p=>!charges.some(t=>t.week_start<=p.start&&t.week_end>=p.end)).map(p=>p.start);
+  const weeks=periods.map(p=>p.start);
   // Monthly reconciliation uses the payment's actual entry date, not a weekly service assignment.
   // This deliberately does not apply payments to particular outstanding weeks.
   const payments=txs.filter(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Payment'&&String(t.payment_method||'').trim().toUpperCase()!=='CCAP'&&String(t.entry_date||'').slice(0,7)===month);
@@ -2106,7 +2134,7 @@ $('runMonthlyAudit').onclick=()=>{
  rows.sort((a,b)=>Number(a.complete)-Number(b.complete)||a.name.localeCompare(b.name));
  const complete=rows.filter(x=>x.complete).length;
  status.textContent=rows.length+' non-CCAP children with recorded charges checked; '+complete+' have all expected weeks recorded and monthly payments covering their charges. Payments are counted by their payment date in the selected month, not assigned to individual weeks. Payments from another month, credits and prior balances are not included. Children with no recorded charges this month were skipped. No transactions changed.';
- output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Weeks recorded</th><th>Monthly charges</th><th>Monthly payments</th><th>Difference</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.recorded+' / '+x.expected+'</td><td>'+money(x.charged/100)+'</td><td>'+money(x.paid/100)+'</td><td>'+(x.balance>0?money(x.balance/100)+' remaining':x.balance<0?money(-x.balance/100)+' paid over charges':'$0.00')+'</td><td>'+(x.complete?'✓ All weeks recorded — Paid in full':(x.missing.length?'Missing charge weeks: '+x.missing.map(esc).join(', ')+'. ':'')+(x.balance>0?'Monthly payments short by '+money(x.balance/100):'Monthly payments cover recorded charges'))+'</td></tr>').join('')+'</tbody></table>':'<p>No non-CCAP children have regular daycare charges recorded for this month.</p>';
+ output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Billing periods recorded</th><th>Monthly charges</th><th>Monthly payments</th><th>Difference</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.recorded+' / '+x.expected+'</td><td>'+money(x.charged/100)+'</td><td>'+money(x.paid/100)+'</td><td>'+(x.balance>0?money(x.balance/100)+' remaining':x.balance<0?money(-x.balance/100)+' paid over charges':'$0.00')+'</td><td>'+(x.complete?'✓ All weeks recorded — Paid in full':(x.missing.length?'Missing charge weeks: '+x.missing.map(esc).join(', ')+'. ':'')+(x.balance>0?'Monthly payments short by '+money(x.balance/100):'Monthly payments cover recorded charges'))+'</td></tr>').join('')+'</tbody></table>':'<p>No non-CCAP children have regular daycare charges recorded for this month.</p>';
 };
 $('previewMissingWeekly').onclick=()=>{
     const output=$('missingWeeklyResults'),status=$('missingWeeklyStatus');
@@ -2117,7 +2145,7 @@ $('previewMissingWeekly').onclick=()=>{
     // On Friday, include the upcoming Monday–Friday billing week in the preview.
     // Do not include future weeks earlier than Friday.
     const previewThroughMonday=now.getDay()===5?addDays(currentMonday,7):currentMonday;
-    const rows=[],unpriced=[],enrollmentReview=new Set();
+    const rows=[],unpriced=[],overlapReview=[],enrollmentReview=new Set();
     for(let monday=first;monday<=previewThroughMonday;monday=addDays(monday,7)){
       const weekStart=asISO(monday),weekEnd=asISO(addDays(monday,4)),entryDate=asISO(addDays(monday,-3));
       for(const c of children){
@@ -2131,8 +2159,8 @@ $('previewMissingWeekly').onclick=()=>{
         if(last&&last<weekStart)continue;
         const careStart=firstCare&&firstCare>weekStart?firstCare:weekStart;
         const careEnd=last&&last<weekEnd?last:weekEnd;
-        const already=txs.some(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&String(t.category||'').toUpperCase()!=='CCAP'&&((t.week_start===weekStart&&t.week_end===weekEnd)||(t.week_start===careStart&&t.week_end===careEnd)));
-        if(already)continue;
+        const charges=txs.filter(t=>String(t.child_id)===String(c.id)&&t.entry_type==='Charge'&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start<=weekEnd&&t.week_end>=weekStart);
+        if(charges.some(t=>t.week_start<=careStart&&t.week_end>=careEnd))continue;
         let category=c.rate_category;
         if(c.date_of_birth&&category!=='Before/After School Care'){
           const birth=new Date(c.date_of_birth+'T12:00:00'),date=new Date(weekEnd+'T12:00:00');
@@ -2143,14 +2171,20 @@ $('previewMissingWeekly').onclick=()=>{
         const rate=rates.filter(r=>r.category===category&&r.effective_date<=weekEnd).sort((a,b)=>b.effective_date.localeCompare(a.effective_date))[0];
         const amount=c.rate_type==='fixed'?Number(c.fixed_weekly_rate):rate?Number(rate.school_day)*(1-Number(c.employee_discount_percent||0)/100):NaN;
         if(!Number.isFinite(amount)||amount<=0){unpriced.push(c.name+' ('+weekStart+')');continue;}
-        rows.push({childId:c.id,name:c.name,weekStart,weekEnd,entryDate,amount,partial:!!last&&last>=weekStart&&last<weekEnd,partialFirst:!!firstCare&&firstCare>weekStart&&firstCare<=weekEnd});
+        const partial=!!last&&last>=weekStart&&last<weekEnd,partialFirst=!!firstCare&&firstCare>weekStart&&firstCare<=weekEnd;
+        for(const segment of splitMonthChargeSegments(weekStart,weekEnd,entryDate,amount,c.split_billing_by_month===true&&!partial&&!partialFirst)){
+          if(charges.some(t=>t.week_start<=segment.weekStart&&t.week_end>=segment.weekEnd))continue;
+          if(charges.some(t=>t.week_start<=segment.weekEnd&&t.week_end>=segment.weekStart)){overlapReview.push(c.name+' ('+segment.weekStart+')');continue;}
+          rows.push({childId:c.id,name:c.name,...segment,partial,partialFirst});
+        }
       }
     }
     reviewedWeeklyRows=rows.map(x=>({...x,partial:x.partial||x.partialFirst}));
-    $('saveMissingWeekly').classList.toggle('hidden',!rows.length||!!unpriced.length||rows.some(x=>x.partial||x.partialFirst));
+    $('saveMissingWeekly').classList.toggle('hidden',!rows.length||!!unpriced.length||!!overlapReview.length||rows.some(x=>x.partial||x.partialFirst));
     status.textContent=rows.length+' proposed missing weekly charge(s) for review. '+unpriced.length+' could not be priced. Nothing has been saved.';
-    output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Week of care</th><th>Friday entry</th><th>Estimated charge</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.weekStart)+' – '+esc(x.weekEnd)+'</td><td>'+esc(x.entryDate)+'</td><td>'+money(x.amount)+'</td><td>'+ (x.partial?'Partial last week — verify':x.partialFirst?'Partial first week — verify':'Verify enrollment and attendance')+'</td></tr>').join('')+'</tbody></table>':'<p>No missing weekly charges found by this preliminary review.</p>';
+    output.innerHTML=rows.length?'<table><thead><tr><th>Child</th><th>Week of care</th><th>Billing entry</th><th>Estimated charge</th><th>Review</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.weekStart)+' – '+esc(x.weekEnd)+'</td><td>'+esc(x.entryDate)+'</td><td>'+money(x.amount)+'</td><td>'+ (x.partial?'Partial last week — verify':x.partialFirst?'Partial first week — verify':'Verify enrollment and attendance')+'</td></tr>').join('')+'</tbody></table>':'<p>No missing weekly charges found by this preliminary review.</p>';
     if(enrollmentReview.size)output.innerHTML+='<p>Enrollment dates need review (not included in proposed charges): '+esc([...enrollmentReview].join(', '))+'.</p>';
+    if(overlapReview.length)output.innerHTML+='<p>Overlapping charges require review (not proposed again): '+esc(overlapReview.join(', '))+'.</p>';
     if(unpriced.length)output.innerHTML+='<p>Missing saved rate: '+esc(unpriced.slice(0,30).join(', '))+(unpriced.length>30?' and others':'')+'</p>';
   };
   $('saveMissingWeekly').onclick=async()=>{
@@ -2167,7 +2201,7 @@ $('previewMissingWeekly').onclick=()=>{
       if(fresh.error)throw fresh.error;
       const conflict=reviewedWeeklyRows.find(r=>fresh.data.some(t=>String(t.child_id)===String(r.childId)&&String(t.category||'').toUpperCase()!=='CCAP'&&t.week_start<=r.weekEnd&&t.week_end>=r.weekStart));
       if(conflict)throw Error('A charge already exists for '+conflict.name+' during '+conflict.weekStart+'. Refresh the preview before saving.');
-      const records=reviewedWeeklyRows.map(r=>({user_id:user.id,child_id:r.childId,week_start:r.weekStart,week_end:r.weekEnd,entry_date:r.entryDate,entry_type:'Charge',category:'Regular daycare',payment_method:null,amount:r.amount,notes:''}));
+      const records=reviewedWeeklyRows.map(r=>({user_id:user.id,child_id:r.childId,week_start:r.weekStart,week_end:r.weekEnd,entry_date:r.entryDate,entry_type:'Charge',category:'Regular daycare',payment_method:null,amount:r.amount,notes:r.notes||''}));
       const result=await sb.from('daycare_transactions').insert(records).select('id');
       if(result.error)throw result.error;
       status.textContent='Saved '+(result.data?.length||records.length)+' weekly charges. Refresh the preview to check for remaining gaps.';
