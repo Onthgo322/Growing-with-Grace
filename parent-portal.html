@@ -105,7 +105,10 @@ async function saveCompletedHandbookPdf(item){
  const response=await fetch(link.signedUrl);
  if(!response.ok)throw new Error('Could not download the handbook.');
  const pdf=await PDFLib.PDFDocument.load(await response.arrayBuffer());
- if(pdf.getPageCount()!==23)throw new Error('Handbook page layout changed; the signed PDF needs administrator review.');
+ if(![22,23].includes(pdf.getPageCount()))throw new Error('Handbook page layout changed; the signed PDF needs administrator review.');
+ const nativeHandbook=pdf.getForm();
+ const native= nativeHandbook.getFields().some(f=>f.getName()==='gwg_form_Child name');
+ if(native){const date=new Date(item.signed_at).toLocaleDateString('en-US');for(const [k,v] of Object.entries({'Child name':item.child_name,'Parent phone':item.parent_phone,'Parent 1 signature':item.parent1_signature,'Parent 1 date':date,'Parent 2 signature':item.parent2_signature,'Parent 2 date':item.parent2_signature?date:''})){nativeHandbook.getTextField('gwg_form_'+k).setText(String(v||''));}nativeHandbook.updateFieldAppearances();nativeHandbook.flatten();}else{
  const page=pdf.getPage(21),font=await pdf.embedFont(PDFLib.StandardFonts.Helvetica),black=PDFLib.rgb(0.12,0.12,0.12);
  // Render typed electronic signatures with a cursive appearance on the PDF.
  // The saved typed signature remains the legally recorded value.
@@ -144,6 +147,7 @@ async function saveCompletedHandbookPdf(item){
  await stampSignature(item.parent1_signature,278,792-653,145);
  stamp(date,446,792-653,90,10);
  if(item.parent2_signature){await stampSignature(item.parent2_signature,278,792-707,145);stamp(date,446,792-707,90,10);}
+ }
  const bytes=await pdf.save();
  const digest=await crypto.subtle.digest('SHA-256',bytes);
  const sha=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -1080,6 +1084,89 @@ async function openNewStatePdf(bytes,template,assignment,kind){
  const controls=el('div');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:12px 0';controls.append(preview,makeButton('Close',close,true));wrap.insertBefore(controls,review);E('assignedFormsList').prepend(wrap);wrap.scrollIntoView({block:'start'});
 }
 
+
+async function openNativeConsentPdf(bytes,template,assignment){
+ E('assignedPdfEditor')?.remove();
+ const uid=currentUser?.id,fid=family,doc=await PDFLib.PDFDocument.load(bytes);
+ const fields=doc.getForm().getFields().filter(f=>f.getName().startsWith('gwg_form_'));
+ const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
+ const wrap=el('div');wrap.id='assignedPdfEditor';wrap.className='message ci-parent-editor';
+ const title=template.title||'Child care form',media=/media consent/i.test(title),handbook=/handbook/i.test(title);
+ const formArea=el('div'),review=el('div');review.hidden=true;
+ wrap.append(el('h3',title),el('p','Read the original form first. Complete the applicable fields, review your completed PDF, then submit it to the center.'));
+ let blankUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),reviewUrl=null;
+ const link=el('a','Read the original form');link.href=blankUrl;link.target='_blank';link.rel='noopener';wrap.append(link,formArea,review);
+ const inputs=new Map(),checks=new Map(),signatures=new Map(),autoDates=new Map();
+ const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b;};
+ const close=()=>{URL.revokeObjectURL(blankUrl);if(reviewUrl)URL.revokeObjectURL(reviewUrl);wrap.remove();};
+ const add=(parent,label,type='text')=>{const l=el('label',type==='checkbox'?'':label);const input=el('input');input.type=type;if(type==='checkbox'){l.style.cssText='display:flex;align-items:center;gap:8px';input.style.cssText='width:18px;height:18px;flex:none';l.append(input,document.createTextNode(label));}else{input.maxLength=180;l.append(input);}parent.append(l);return input;};
+ const checkArea=el('section');checkArea.append(el('h4','Select only the applicable permissions or items'));
+ for(const field of fields){
+  const name=field.getName(),label=name.slice(9);
+  if(/^Office /i.test(label))continue;
+  if(field instanceof PDFLib.PDFCheckBox){checks.set(label,add(checkArea,label,'checkbox'));continue;}
+  if(/signature/i.test(label)){signatures.set(label,name);continue;}
+  if(/^(Date|Parent date|Parent [12] date)$/.test(label)){autoDates.set(label,name);continue;}
+  if(!(field instanceof PDFLib.PDFTextField))continue;
+  const type=/birth date|date of birth|expiration date/i.test(label)?'date':/phone/i.test(label)?'tel':'text';
+  const input=add(formArea,label,type);inputs.set(label,input);
+  if(/^(Provider name|Provider or program|Program or provider name)$/.test(label))input.value='Growing With Grace Christian Learning Center LLC';
+ }
+ if(checks.size)formArea.append(checkArea);
+ const value=l=>inputs.get(l)?.value.trim()||'',checked=l=>!!checks.get(l)?.checked;
+ const pairs=[['Parent 1 agree','Parent 1 disagree'],['Parent 2 agree','Parent 2 disagree'],['Swaddling yes','Swaddling no'],['One infant blanket','Sleep sack'],['First and last name','First name only']];
+ for(const [a,b] of pairs){if(checks.has(a)&&checks.has(b)){checks.get(a).addEventListener('change',()=>{if(checked(a))checks.get(b).checked=false;});checks.get(b).addEventListener('change',()=>{if(checked(b))checks.get(a).checked=false;});}}
+ const required=[...inputs.keys()].filter(l=>/^(Child names?|Child 1 name|Infant name|Parent name|Parent or guardian name|Parent printed name|Printed parent name|Parent 1 name|Parent 2 name|Date of birth|Birth date|Expiration date|Age|Emergency contact name|Emergency contact phone|Parent phone|Provider name|Provider or program|Program or provider name)$/.test(l));
+ for(const l of required)inputs.get(l).required=true;
+ if(media)for(const l of ['Parent 1 relationship','Parent 2 relationship'])if(inputs.has(l)){inputs.get(l).required=true;required.push(l);}
+ const validate=()=>{for(const l of required){if(!value(l)){alert('Please complete '+l+'.');inputs.get(l).focus();return false;}}
+ if(media&&(!checked('Parent 1 agree')&&!checked('Parent 1 disagree')||!checked('Parent 2 agree')&&!checked('Parent 2 disagree'))){alert('Each parent must choose Agree or Disagree.');return false;}
+ if(/transportation|swimming|water permission/i.test(title)&&![...checks.values()].some(x=>x.checked)){alert('Select at least one authorized activity.');return false;}
+ if((checked('Parent provides sunscreen')||checked('Parent provides repellent'))&&!value('Brand or type')){alert('Enter the brand or type provided.');return false;}
+ if(checked('Security item')&&!value('Security item description')){alert('Describe the security item.');return false;}
+ return true;};
+ const formatDate=x=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(x);return m?m[2]+'/'+m[3]+'/'+m[1]:x;};
+ const filled=async(signers={})=>{
+  const pdf=await PDFLib.PDFDocument.load(bytes),form=pdf.getForm();
+  for(const [label,input] of inputs)form.getTextField('gwg_form_'+label).setText(input.type==='date'?formatDate(input.value):input.value.trim());
+  for(const [label,input] of checks){const f=form.getCheckBox('gwg_form_'+label);if(input.checked)f.check();else f.uncheck();}
+  for(const [label,name] of signatures){if(signers[label])form.getTextField(name).setText(signers[label]);}
+  const date=new Date().toLocaleDateString('en-US');
+  for(const [label,name] of autoDates){const second=label.includes('2');if(Object.keys(signers).length&&(!second||signers['Parent 2 signature']))form.getTextField(name).setText(date);}
+  form.updateFieldAppearances();form.flatten();return await pdf.save();
+ };
+ const msg=el('p');msg.setAttribute('role','status');
+ const preview=button('Review completed PDF',async()=>{
+  if(!validate())return;preview.disabled=true;
+  try{
+   const pdf=await filled();if(reviewUrl)URL.revokeObjectURL(reviewUrl);reviewUrl=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));
+   formArea.hidden=true;review.hidden=false;review.replaceChildren(el('h3','Review completed form'),el('p','Check the completed original, including all selected permissions, before signing.'));
+   const frame=el('iframe');frame.src=reviewUrl;frame.title='Completed form preview';frame.style.cssText='width:100%;height:70vh;min-height:400px;border:1px solid #bbb';
+   const full=el('a','Open completed form full size');full.href=reviewUrl;full.target='_blank';full.rel='noopener';review.append(full,frame,button('Make corrections',()=>{review.hidden=true;formArea.hidden=false;wrap.scrollIntoView({block:'start'});}));
+   const confirmation=add(review,media?'Both parents are present, have reviewed their individual choices, and will each enter their own electronic signature.':'I have read the original form, reviewed my answers and agree to electronically sign and submit it.','checkbox');
+   const signerInputs=new Map();
+   if(signatures.size){for(const [label] of signatures)signerInputs.set(label,add(review,label+' (type your full legal name)'));}
+   else signerInputs.set('Signer',add(review,'Parent or guardian full legal name (electronic signature)'));
+   const submit=button('Sign and submit to Growing with Grace',async()=>{
+    const signed=Object.fromEntries([...signerInputs].map(([label,input])=>[label,input.value.trim()]));
+    const names=Object.values(signed).filter(Boolean);
+    if(!confirmation.checked||!names.length||(media&&names.length!==2)){alert('Confirm the review and enter all required signatures.');return;}
+    if(uid!==currentUser?.id||fid!==family||!wrap.isConnected||!['sent','pending'].includes(assignment.status)){alert('This form is no longer available.');return;}
+    if(!confirm('Submit the signed form? You cannot change it after submission.'))return;
+    submit.disabled=true;msg.textContent='Submitting…';let uploaded=false;
+    try{
+     const final=await filled(signed),path=uid+'/'+assignment.id+'/'+crypto.randomUUID()+'.pdf';
+     const up=await sb.storage.from('completed-parent-forms').upload(path,new Blob([final],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploaded=true;
+     const record=await sb.from('parent_form_submissions').insert({assignment_id:assignment.id,submitted_by:uid,signer_name:names.join(' / '),signature_consent:true,completed_pdf_path:path});if(record.error)throw record.error;
+     close();alert('Signed form submitted successfully.');await loadAssignedForms();
+    }catch(e){msg.textContent=uploaded?'PDF uploaded, but its submission record could not be saved. Contact the center before retrying.':'Submission failed: '+e.message;if(!uploaded)submit.disabled=false;}
+   });
+   review.append(submit,msg,button('Close',close));review.scrollIntoView({block:'start'});
+  }catch(e){alert('Could not prepare the PDF: '+e.message);}finally{preview.disabled=false;}
+ });
+ formArea.append(preview,button('Close',close));E('assignedFormsList').prepend(wrap);wrap.scrollIntoView({block:'start'});
+}
+
 async function openEditableAssignedPdf(template,assignment){
  if(/birth\s*certificate/i.test(template.title||'')){await openBirthCertificateUpload(template,assignment);return;}
  let url=gwgStateFormUrl(template);if(!url){const {data,error}=await sb.storage.from('parent-forms').createSignedUrl(template.file_path,120);if(error)throw error;url=data.signedUrl;}const response=await fetch(url);
@@ -1088,6 +1175,7 @@ async function openEditableAssignedPdf(template,assignment){
  if(!window.PDFLib)throw new Error('PDF editor unavailable.');
  const initial=await PDFLib.PDFDocument.load(bytes);
  const names=new Set(initial.getForm().getFields().map(f=>f.getName()));
+ if([...names].some(n=>n.startsWith('gwg_form_'))){await openNativeConsentPdf(bytes,template,assignment);return;}
  if(names.has('gwg845_child_name')){await openNewStatePdf(bytes,template,assignment,'845');return;}if(names.has('gwg847_child_name')){await openNewStatePdf(bytes,template,assignment,'847');return;}
  const isChildSheet=names.has('ChildName')&&names.has('DateEnrolled')&&names.has('DOB')&&names.has('Entry_9');
  const isHealth=names.has('Name_1')&&names.has('BirthDate')&&names.has('AllergyList')&&names.has('DateSigned_1');
