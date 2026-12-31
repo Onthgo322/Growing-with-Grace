@@ -190,7 +190,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.3</span></div></div></header>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.4</span></div></div></header>
 <script>(function(){
  const button=document.getElementById('refreshAppButton'),label=document.getElementById('refreshAppTime');
  if(!button||!label)return;
@@ -4106,15 +4106,26 @@ function ciDraftDate(raw){
  if(m){y=+m[1];mo=+m[2];d=+m[3];}else{m=s.match(/^(\d{1,2})\s*[\/.-]\s*(\d{1,2})\s*[\/.-]\s*(\d{4}|\d{2})$/);if(!m)return '';mo=+m[1];d=+m[2];y=+m[3];if(m[3].length===2)y+=2000;}
  const v=new Date(Date.UTC(y,mo-1,d));return v.getUTCFullYear()===y&&v.getUTCMonth()===mo-1&&v.getUTCDate()===d?String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0'):'';
 }
+
+function ciDetectOldLayout(raw){
+ const t=String(raw||'').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ');
+ // Do not apply coordinates for the newer official editions.
+ if(/(?:sfn\s*8[4a][57]|rev(?:ision)?\.?)\s*\(?\s*(?:0?5|10)[\/.-]2026\b/.test(t)||/care plan,\s*ifsp|medical history.*serious illness/.test(t))return null;
+ const old847=/sfn\s*8[4a]7\b/.test(t)&&/11\s*[-/.]\s*2008/.test(t);
+ const old845=/sfn\s*8[4a]5\b/.test(t)&&/0?5\s*[-/.]\s*2022/.test(t);
+ if(old847||(/statement on health of child/.test(t)&&/last visit to doctor/.test(t)&&/child.s (?:height|weight)/.test(t)))return 'old847';
+ if(old845||(/child information sheet/.test(t)&&/authorization to release child/.test(t)&&/place of employment/.test(t)))return 'old845';
+ return null;
+}
 function ciScanPanel(inputs,detailInputs,addContact,allergies,sel,med){
  const panel=section('Scan child or parent health form');panel.id='ciScanPanel';
  panel.append(el('p','Take a clear photo or select an image. Text recognition runs on this device; review every suggested value against the original. Handwriting, unlabeled fields and multi-column forms may need manual correction.'));
  const camera=el('input'),gallery=el('input'),cameraLabel=el('label','Take photo (rear camera)'),galleryLabel=el('label','Choose saved photo(s)');
- for(const f of [camera,gallery]){f.type='file';f.accept='image/*';}camera.setAttribute('capture','environment');gallery.multiple=true;cameraLabel.append(camera);galleryLabel.append(gallery);const layoutLabel=el('label','Form version'),layout=el('select');for(const [v,t] of [['generic','Newer or other form (read text)'],['old845','SFN 845 (05/2022) — Child Information Sheet, 1 page'],['old847','SFN 847 (11/2008) — Parent’s Statement on Health of Child, 1 page']])layout.add(new Option(t,v));layoutLabel.append(layout);panel.append(layoutLabel,el('p','For older forms, photograph one page at a time, straight overhead with the page filling the frame. Choose the matching version. The crop beside each suggestion helps you check handwriting.'),cameraLabel,galleryLabel);
- const scan=el('button','Read photo'),extract=el('button','Find fields in text'),apply=el('button','Apply checked fields to edit form'),msg=el('p'),raw=el('textarea'),review=el('div');
- for(const b of [scan,extract,apply])b.type='button';scan.className='primary';apply.disabled=true;msg.setAttribute('role','status');raw.rows=6;raw.placeholder='Recognized text appears here. Correct it or paste transcription before finding fields.';raw.setAttribute('aria-label','Recognized text');panel.append(scan,msg,raw,extract,review,apply);
+ for(const f of [camera,gallery]){f.type='file';f.accept='image/*';}camera.setAttribute('capture','environment');gallery.multiple=true;cameraLabel.append(camera);galleryLabel.append(gallery);const layoutLabel=el('label','Form version'),layout=el('select');for(const [v,t] of [['auto','Automatically detect form (recommended)'],['generic','Newer or other form (read text)'],['old845','SFN 845 (05/2022) — Child Information Sheet, 1 page'],['old847','SFN 847 (11/2008) — Parent’s Statement on Health of Child, 1 page']])layout.add(new Option(t,v));layoutLabel.append(layout);panel.append(layoutLabel,el('p','Photograph one full page at a time, straight overhead, with all four page corners visible and as little background as possible. Automatic detection recognizes the older ND forms; you can also choose the exact version. Review the cropped answers against the original.'),cameraLabel,galleryLabel);
+ const scan=el('button','Scan photo into fields'),extract=el('button','Find fields in corrected text'),apply=el('button','Apply checked fields to edit form'),msg=el('p'),raw=el('textarea'),review=el('div');
+ for(const b of [scan,extract,apply])b.type='button';scan.className='primary';apply.disabled=true;msg.setAttribute('role','status');raw.rows=6;raw.placeholder='Recognized text appears here. Correct it or paste transcription before finding fields.';raw.setAttribute('aria-label','Recognized text');const debug=el('details');debug.append(el('summary','Raw recognized text (optional correction)'),raw,extract);const source=el('details');source.append(el('summary','View original photo'));source.hidden=true;panel.append(scan,msg,source,debug,review,apply);
  const identity=el('label'),identityCheck=el('input');identityCheck.type='checkbox';identityCheck.style.width='auto';identity.append(identityCheck,document.createTextNode(drafting?' I verified this paperwork belongs to the new child I am enrolling':' I verified this sheet belongs to '+current.name));panel.insertBefore(identity,apply); const uid=user.id,id=current.id,alive=()=>editing&&user?.id===uid&&current?.id===id&&panel.isConnected;
- let proposals=[],busy=false,structured=null;
+ let proposals=[],busy=false,structured=null,lastPhoto=null;
  function clear(){review.replaceChildren();proposals=[];apply.disabled=true;}
  function labelFor(key){if(drafting&&['child_name','birthdate','enrollment_verify'].includes(key))return {child_name:'Child’s full legal name',birthdate:'Date of birth',enrollment_verify:'First day of care'}[key];return [...groups.flatMap(g=>g[1]),...ciPaperFields].find(x=>x[0]===key)?.[1]||({child_name:'Child name (verify only)',birthdate:'Date of birth (verify only)',pickup:'Possible pickup contact (verify authorization)',emergency:'Possible emergency contact',prohibited:'Pickup restriction (review only)',allergy:'Possible allergy (verify)',reported_medications:'Reported medications',enrollment_verify:'Enrollment date (verify only)',parents_verify:'Parents’ full names (verify only)',last_visit_verify:'Last doctor visit (verify only)',height_verify:'Height (verify only)',weight_verify:'Weight (verify only)',conditions_verify:'Health conditions / explanation (verify only)',allergy_reaction_verify:'Allergy reaction (enter below)',allergy_treatment_verify:'Allergy treatment (enter below)',allergy_status_verify:'Allergy status — check the original and set below',condition_checkboxes_verify:'Condition checkboxes — verify original',health_plan_verify:'Health care plan checkbox — verify manually'}[key]||key);}
  function render(){clear();if(!alive())return;const results=structured?ciStructuredResults(structured):ciScanCandidates(raw.value);const map={...inputs,...detailInputs,reported_medications:med};if(drafting){map.child_name=inputs.name;map.birthdate=inputs.date_of_birth;map.enrollment_verify=inputs.first_day_of_care;}
@@ -4133,7 +4144,47 @@ function ciScanPanel(inputs,detailInputs,addContact,allergies,sel,med){
  msg.textContent=count+' selection(s) copied into the draft, not saved. You can scan the second form now, or review the information below and save.';};
  async function loadEngine(){if(window.Tesseract)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(Error('Recognition engine could not load. Check your connection.'));document.head.append(s);});}
  async function imageInput(file){const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,2500/Math.max(img.naturalWidth,img.naturalHeight));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);return canvas;}finally{URL.revokeObjectURL(url);}}
- scan.onclick=async()=>{if(busy||!alive())return;const files=[...camera.files,...gallery.files];if(!files.length){msg.textContent='Take or select a photo first.';return;}if(files.length>5||files.some(f=>f.size>20*1024*1024||!f.type.startsWith('image/'))){msg.textContent='Choose up to five image files, each under 20 MB.';return;}if(layout.value!=='generic'&&files.length!==1){msg.textContent='Choose exactly one photo for this older one-page form. Scan the other form separately.';return;}busy=true;panel.dataset.busy='1';layout.disabled=scan.disabled=extract.disabled=apply.disabled=true;identityCheck.checked=false;structured=null;clear();let worker;try{msg.textContent='Loading recognition engine…';await loadEngine();if(!alive())return;worker=await Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',logger:m=>{if(alive())msg.textContent=m.status+' '+Math.round((m.progress||0)*100)+'%';}});const texts=[];if(ciOldLayouts[layout.value]){const image=await imageInput(files[0]);const regions=ciOldLayouts[layout.value];structured=[];await worker.setParameters({tessedit_pageseg_mode:'6'});for(const [i,[key,...rect]] of regions.entries()){if(!alive())return;const crop=ciCrop(image,...rect);let value='';try{const r=await worker.recognize(crop);value=String(r.data.text||'').trim().replace(/\s+/g,' ');}catch(e){}structured.push({key,value,crop:crop.toDataURL('image/jpeg',.8)});msg.textContent='Reading field '+(i+1)+' of '+regions.length+'…';}if(alive()){raw.value='';render();msg.textContent='Review each cropped field. Handwriting may be incorrect or blank. Verify the selected child, check accurate fields only, and review pickup roles and health checkboxes manually.';}return;}for(const f of files){if(!alive())return;const image=await imageInput(f);const result=await worker.recognize(image);texts.push(result.data.text);}if(alive()){raw.value=texts.join('\n\n');render();}}catch(e){if(alive())msg.textContent='Could not read photo: '+e.message+'. Try a JPG or PNG, or type the text.';}finally{if(worker)try{await worker.terminate();}catch(e){}busy=false;panel.dataset.busy='0';if(alive()){layout.disabled=scan.disabled=extract.disabled=false;camera.value=gallery.value='';}}};
+ scan.onclick=async()=>{if(busy||!alive())return;const selected=[...camera.files,...gallery.files];const files=selected.length?selected:lastPhoto?[lastPhoto]:[];if(!files.length){msg.textContent='Take or select a photo first.';return;}if(files.length>5||files.some(f=>f.size>20*1024*1024||!f.type.startsWith('image/'))){msg.textContent='Choose up to five image files, each under 20 MB.';return;}if(layout.value!=='generic'&&files.length!==1){msg.textContent='Choose one photo at a time in automatic or older-form mode. Apply its verified fields, then choose the next photo.';return;}if(files.length===1)lastPhoto=files[0];busy=true;panel.dataset.busy='1';layout.disabled=scan.disabled=extract.disabled=apply.disabled=true;identityCheck.checked=false;structured=null;clear();let worker;try{msg.textContent='Loading recognition engine…';await loadEngine();if(!alive())return;worker=await Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',logger:m=>{if(alive())msg.textContent=m.status+' '+Math.round((m.progress||0)*100)+'%';}});const texts=[];
+ for(const f of files){
+  if(!alive())return;
+  const image=await imageInput(f);
+  if(files.length===1){
+   source.replaceChildren(el('summary','View original photo'));const im=el('img');im.src=image.toDataURL('image/jpeg',.85);im.alt='Original form photo';im.style.cssText='display:block;width:100%;max-width:660px;height:auto;margin:8px 0';source.append(im);source.hidden=false;
+  }
+  let selectedLayout=layout.value;
+  if(selectedLayout==='auto'){
+   msg.textContent='Identifying the printed form…';await worker.setParameters({tessedit_pageseg_mode:'3'});
+   const result=await worker.recognize(image);if(!alive())return;
+   const fullText=String(result.data.text||'');
+   selectedLayout=ciDetectOldLayout(fullText);
+   if(!selectedLayout){
+    raw.value=fullText;structured=null;render();
+    msg.textContent='The form version could not be identified reliably. If this is an older SFN 845 or 847, choose its exact version above and tap Scan photo into fields again. The photo is retained until you close this draft. Otherwise correct any suggestions or enter the information below.';
+    return;
+   }
+  }
+  if(ciOldLayouts[selectedLayout]){
+   const label=selectedLayout==='old847'?'SFN 847 (11/2008) — Parent health statement':'SFN 845 (05/2022) — Child information sheet';
+   msg.textContent='Detected '+label+'. Reading the individual answer boxes…';
+   const regions=ciOldLayouts[selectedLayout];structured=[];
+   for(const [i,[key,...rect]] of regions.entries()){
+    if(!alive())return;const crop=ciCrop(image,...rect);let value='',low=false;
+    try{
+     const multiline=/allergy|condition|medication|treatment|limitation|health_plan/.test(key);
+     await worker.setParameters({tessedit_pageseg_mode:multiline?'6':'7'});
+     const r=await worker.recognize(crop);value=String(r.data.text||'').trim().replace(/\s+/g,' ');
+     low=Number(r.data.confidence||0)<45;
+     if(low||/^[_ .|–-]+$/.test(value))value='';
+    }catch(e){low=true;}
+    structured.push({key,value,crop:crop.toDataURL('image/jpeg',.85),low});
+    msg.textContent='Reading '+label+': field '+(i+1)+' of '+regions.length+'…';
+   }
+   if(alive()){raw.value='';debug.open=false;render();msg.textContent=label+' — review the cropped answer boxes. Uncertain handwriting is left blank for you to type. Verify the child and apply only checked answers. Confirm allergy status, health checkboxes and pickup permissions yourself.';}
+   return;
+  }
+  await worker.setParameters({tessedit_pageseg_mode:'3'});const result=await worker.recognize(image);texts.push(result.data.text);
+ }
+ if(alive()){raw.value=texts.join('\n\n');render();}}catch(e){if(alive())msg.textContent='Could not read photo: '+e.message+'. Try a JPG or PNG, or type the text.';}finally{if(worker)try{await worker.terminate();}catch(e){}busy=false;panel.dataset.busy='0';if(alive()){layout.disabled=scan.disabled=extract.disabled=false;camera.value=gallery.value='';}}};
  form.prepend(panel);
 }
 
