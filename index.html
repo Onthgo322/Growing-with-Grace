@@ -190,7 +190,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.2</span></div></div></header>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.3</span></div></div></header>
 <script>(function(){
  const button=document.getElementById('refreshAppButton'),label=document.getElementById('refreshAppTime');
  if(!button||!label)return;
@@ -3502,7 +3502,7 @@ setTimeout(()=>{if(sb&&user)updateUnread().catch(()=>{});},2000);
    const card=document.createElement('div');card.className='pf-library-card';card.style.cssText='border:1px solid #ddd5e6;border-radius:7px;padding:8px;margin:0';const actions=document.createElement('div');actions.className='pf-library-actions';
    const title=document.createElement('strong');title.textContent=item.title;
    const builtin={'e363fa69-8f8c-43d2-bf0b-a807fd4bb533':'SFN_845_Child_Information_Sheet_Fillable.pdf','98e40fe3-6c19-4e67-a120-d8992eb9c649':'SFN_847_Parent_Health_Statement_Fillable.pdf'}[item.id];const isHandbook=item.id==='cf182714-eaa4-4cb0-8b38-4291923dd1c3';const info=document.createElement('p');info.className='muted';info.textContent=(builtin||item.file_name)+' · '+(item.status==='published'?(isHandbook?'Published handbook':'Published form'):item.status)+' · '+new Date(item.created_at).toLocaleDateString();
-   const open=document.createElement('button');open.type='button';open.textContent=builtin?'View fillable PDF':item.file_type==='application/pdf'?'View PDF':'Download Word File';
+   const open=document.createElement('button');open.type='button';const fillable=builtin||/20261230_fillable\.pdf$/i.test(item.file_path||'');open.textContent=fillable?'View fillable PDF':/birth\s*certificate/i.test(item.title||'')?'View upload instructions':item.file_type==='application/pdf'?'View PDF':'Download Word File';
    open.onclick=async()=>{
     open.disabled=true;
     try{
