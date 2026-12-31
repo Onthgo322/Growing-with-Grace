@@ -249,7 +249,7 @@ async function loadAssignedForms(){
    detail.textContent=(a.child_id?'Child: '+(names.get(a.child_id)||'Assigned child'):'Family form')+' · '+(submittedIds.has(a.id)?'submitted':a.status);
    wrap.append(detail);
    const btn=document.createElement('button');btn.className='secondary';btn.style.marginTop='8px';btn.textContent='Open PDF';
-   btn.onclick=async()=>{btn.disabled=true;try{const {data,error}=await sb.storage.from('parent-forms').createSignedUrl(t.file_path,120);if(error)throw error;window.open(data.signedUrl,'_blank','noopener');}catch(e){alert('Could not open PDF: '+e.message);}finally{btn.disabled=false;}};
+   btn.onclick=async()=>{btn.disabled=true;try{let url=gwgStateFormUrl(t);if(!url){const {data,error}=await sb.storage.from('parent-forms').createSignedUrl(t.file_path,120);if(error)throw error;url=data.signedUrl;}window.open(url,'_blank','noopener');}catch(e){alert('Could not open PDF: '+e.message);}finally{btn.disabled=false;}};
    wrap.append(btn);
    const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.style.margin='8px 0 0 8px';edit.textContent='Fill PDF Fields';
    edit.disabled=submittedIds.has(a.id);edit.textContent=submittedIds.has(a.id)?'Already Submitted':'Fill PDF Fields';
@@ -1024,16 +1024,71 @@ async function openBirthCertificateUpload(template,assignment){
  E('assignedFormsList').after(wrap);wrap.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
+
+function gwgStateFormUrl(t){
+ const file={'e363fa69-8f8c-43d2-bf0b-a807fd4bb533':'SFN_845_Child_Information_Sheet_Fillable.pdf','98e40fe3-6c19-4e67-a120-d8992eb9c649':'SFN_847_Parent_Health_Statement_Fillable.pdf'}[t.id];
+ if(file)return new URL('forms/'+file,location.href).href;
+ const allowed=['SFN_845_Child_Information_Sheet_Fillable.pdf','SFN_847_Parent_Health_Statement_Fillable.pdf'];
+ const match=String(t.file_path||'').match(/^builtin:forms\/(.+)$/);
+ return match&&allowed.includes(match[1])?new URL('forms/'+match[1],location.href).href:null;
+}
+async function openNewStatePdf(bytes,template,assignment,kind){
+ E('assignedPdfEditor')?.remove();
+ const uid=currentUser?.id,familyId=family;
+ const el=(tag,t)=>{const n=document.createElement(tag);if(t!=null)n.textContent=t;return n;};
+ const wrap=el('div');wrap.id='assignedPdfEditor';wrap.className='message ci-parent-editor';
+ const child=kind==='845',prefix='gwg'+kind+'_',title=child?'Child Information Sheet — SFN 845 (10-2026)':"Parent’s Statement on Health of Child — SFN 847 (5-2026)";
+ wrap.append(el('h3',title),el('p','Complete each applicable section. Enter “None” or “Not applicable” when appropriate. Review the completed official form, then sign and submit.'));
+ const area=el('div'),review=el('div');review.hidden=true;wrap.append(area,review);
+ const fields=new Map();let carePlan,signRole,previewUrl=null;
+ const makeButton=(t,fn,secondary=false)=>{const b=el('button',t);b.type='button';if(secondary)b.className='secondary';b.onclick=fn;return b;};
+ const group=(heading,entries)=>{const sec=el('section');sec.style.cssText='margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px';sec.append(el('h4',heading));const g=el('div');g.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px';for(const [key,label,type,required] of entries){const l=el('label',label+(required?' *':'')),n=el(type==='textarea'?'textarea':'input');if(type!=='textarea')n.type=type||'text';else{n.rows=4;l.style.gridColumn='1/-1';}n.maxLength=type==='textarea'?600:160;n.style.cssText='display:block;width:100%;min-width:0;margin-top:4px';n.autocomplete='off';if(required)n.required=true;if(key.endsWith('_state')){n.maxLength=2;n.oninput=()=>n.value=n.value.replace(/[^A-Za-z]/g,'').toUpperCase();}if(key.endsWith('_zip')){n.maxLength=10;n.inputMode='numeric';}l.append(n);g.append(l);fields.set(key,{n,label,required,type});}sec.append(g);area.append(sec);return sec;};
+ const entry=(key,label,type='text',required=false)=>[key,label,type,required];
+ const parentEntries=(i,full)=>{const p='parent'+i+'_',arr=[entry(p+'name','Parent or guardian name','text',i===1),entry(p+'home_phone','Home phone','tel'),entry(p+'cell_phone','Cell phone','tel'),entry(p+'work_phone','Work phone','tel')];if(full)arr.push(entry(p+'street','Home address','text',i===1),entry(p+'city','City','text',i===1),entry(p+'state','State','text',i===1),entry(p+'zip','ZIP code','text',i===1),entry(p+'employment','Place of employment'));return arr;};
+ group('Child information',[entry('child_name','Child’s full legal name','text',true),entry('dob','Date of birth','date',true),...(child?[entry('nickname','Preferred name or nickname'),entry('enrolled','Date child enrolled','date',true)]:[])]);
+ group('Parent / guardian 1',parentEntries(1,child));group('Parent / guardian 2 (if applicable)',parentEntries(2,child));
+ if(child){
+  for(let i=1;i<=2;i++){const p='emergency'+i+'_';group('Emergency contact '+i,[entry(p+'name','Name'),entry(p+'home_phone','Home phone','tel'),entry(p+'work_phone','Work phone','tel'),entry(p+'relationship','Relationship to child')]);}
+  group('Medical providers',[entry('physician','Physician to call in an emergency'),entry('physician_phone','Physician clinic phone','tel'),entry('dentist','Dentist to call in an emergency'),entry('dentist_phone','Dentist clinic phone','tel')]);
+  for(let i=1;i<=3;i++){const p='pickup'+i+'_';group('Authorized pickup person '+i,[entry(p+'name','Name'),entry(p+'relationship','Relationship to child'),entry(p+'phone','Phone number','tel')]);}
+  for(let i=1;i<=2;i++){const p='restricted'+i+'_';const sec=group('Person NOT allowed to pick up '+i,[entry(p+'name','Name'),entry(p+'relationship','Relationship to child')]);sec.style.background='#fff3f3';sec.style.borderColor='#c77';}
+  area.append(el('p','The identity-verification section is for office use only. It will remain blank for the center to complete.'));
+ }else{
+  group('Medical provider information',[entry('hospital','Preferred emergency hospital')]);
+  group('Medical history',[entry('chronic_conditions','Chronic health conditions','textarea',true),entry('allergies','Allergies or intolerances','textarea',true),entry('behavioral_conditions','Behavioral or developmental conditions','textarea',true),entry('physical_limitations','Physical limitations or disabilities','textarea',true),entry('serious_illness','History of serious illness, surgery, or hospitalization','textarea',true)]);
+  group('Medications',[entry('regular_medications','Medications taken regularly','textarea',true),entry('emergency_medications','Medications needed for emergency care','textarea',true)]);
+  const sec=el('fieldset');sec.style.cssText='margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px';sec.append(el('legend','Care plan'));const l=el('label','Does your child have a Care Plan, IFSP, IEP, or other plan describing medical or developmental needs? *');carePlan=el('select');carePlan.add(new Option('Select an answer',''));carePlan.add(new Option('No','No'));carePlan.add(new Option('Yes — provide a copy to the center','Yes'));l.append(carePlan);sec.append(l);area.append(sec);
+ }
+ const v=k=>fields.get(k)?.n.value.trim()||'';
+ const draftKey='gwg_state'+kind+'_draft_'+uid+'_'+assignment.id;
+ function saveDraft(){try{sessionStorage.setItem(draftKey,JSON.stringify({fields:Object.fromEntries([...fields].map(([k,x])=>[k,x.n.value])),care:carePlan?.value||''}));}catch(e){}}
+ try{const old=JSON.parse(sessionStorage.getItem(draftKey)||'null');if(old){for(const [k,value] of Object.entries(old.fields||{})){if(fields.has(k))fields.get(k).n.value=value;}if(carePlan)carePlan.value=old.care||'';}}catch(e){}
+ area.addEventListener('input',saveDraft);area.addEventListener('change',saveDraft);
+ const fmt=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v);return m?m[2]+'/'+m[3]+'/'+m[1]:v;};
+ const valid=()=>{for(const [k,{n,label,required}] of fields){if(required&&!n.value.trim()){alert('Complete '+label+' or enter None where appropriate.');n.focus();return false;}}if(!v('parent1_home_phone')&&!v('parent1_cell_phone')&&!v('parent1_work_phone')){alert('Enter at least one parent/guardian phone number.');fields.get('parent1_cell_phone').n.focus();return false;}if(child){if(!/^\d{5}(-\d{4})?$/.test(v('parent1_zip'))){alert('Enter a valid ZIP code.');fields.get('parent1_zip').n.focus();return false;}if(v('enrolled')<v('dob')){alert('Enrollment date cannot precede birthdate.');return false;}for(let i=1;i<=3;i++){const p='pickup'+i+'_';if(v(p+'name')&&(!v(p+'relationship')||!v(p+'phone'))){alert('Complete the relationship and phone number for pickup person '+i+'.');return false;}if(!v(p+'name')&&(v(p+'relationship')||v(p+'phone'))){alert('Enter a name for pickup person '+i+'.');return false;}}}if(carePlan&&!carePlan.value){alert('Select Yes or No for the care plan.');carePlan.focus();return false;}return true;};
+ const fill=async(signature,role,secondName)=>{const pdf=await PDFLib.PDFDocument.load(bytes),form=pdf.getForm();for(const [key,{n,type}] of fields){const field=form.getTextField(prefix+key);field.setText(type==='date'?fmt(n.value):n.value.trim());}if(carePlan)form.getRadioGroup(prefix+'care_plan').select(carePlan.value);if(signature){const date=new Date().toLocaleDateString('en-US');if(child){form.getTextField(prefix+'signature'+role).setText(signature);form.getTextField(prefix+'signature_date'+role).setText(date);if(secondName){const other=role==='1'?'2':'1';form.getTextField(prefix+'signature'+other).setText(secondName);form.getTextField(prefix+'signature_date'+other).setText(date);}}else{form.getTextField(prefix+'signature').setText(signature);form.getTextField(prefix+'signature_date').setText(date);}}return new Uint8Array(await pdf.save());};
+ const clean=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;review.replaceChildren();};
+ const close=()=>{clean();wrap.remove();};
+ const preview=makeButton('Review completed form',async()=>{if(!valid())return;preview.disabled=true;try{clean();const pdf=await fill();previewUrl=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));area.hidden=true;controls.hidden=true;review.hidden=false;review.append(el('h3','Review the completed official form'),el('p','Check both pages before signing. Make corrections on the previous screen if necessary.'),makeButton('Open PDF full size',()=>window.open(previewUrl,'_blank','noopener')));const frame=el('iframe');frame.src=previewUrl;frame.title='Completed original form';frame.style.cssText='width:100%;height:75vh;min-height:420px;border:1px solid #bbb';review.append(frame,makeButton('Make corrections',()=>{clean();review.hidden=true;area.hidden=false;controls.hidden=false;wrap.scrollIntoView({block:'start'});},true));
+ const confirmLabel=el('label');confirmLabel.style.cssText='display:flex;gap:8px;align-items:center;margin:14px 0';const chk=el('input');chk.type='checkbox';chk.style.width='auto';confirmLabel.append(chk,document.createTextNode(child?'I reviewed both pages and authorize emergency medical treatment under the conditions printed on the form.':'I reviewed both pages and certify the information is thorough and true to the best of my knowledge.'));review.append(confirmLabel);
+ if(child){const roleLabel=el('label','I am signing as');signRole=el('select');signRole.add(new Option('Parent / guardian 1','1'));signRole.add(new Option('Parent / guardian 2','2'));roleLabel.append(signRole);review.append(roleLabel);}
+ const label=el('label','Your full legal name (electronic signature)'),signer=el('input');signer.autocomplete='name';signer.maxLength=160;label.append(signer);review.append(label);
+ let second,secondCheck;
+ if(child){const checkboxLabel=el('label');checkboxLabel.style.cssText='display:flex;gap:8px;align-items:center';secondCheck=el('input');secondCheck.type='checkbox';secondCheck.style.width='auto';checkboxLabel.append(secondCheck,document.createTextNode('The other parent / guardian is present and will sign for themself (optional).'));const secondLabel=el('label','Other guardian’s legal name (entered by that guardian)');second=el('input');second.maxLength=160;secondLabel.append(second);secondLabel.hidden=true;secondCheck.onchange=()=>{secondLabel.hidden=!secondCheck.checked;if(!secondCheck.checked)second.value='';};review.append(checkboxLabel,secondLabel);}
+ const msg=el('p');msg.setAttribute('role','status');const submit=makeButton('Sign and submit to Growing with Grace',async()=>{if(!chk.checked||!signer.value.trim()||(secondCheck?.checked&&!second.value.trim())){alert('Confirm the review and enter the applicable signature names.');return;}if(uid!==currentUser?.id||familyId!==family||!wrap.isConnected||!['sent','pending'].includes(assignment.status)){alert('The form is no longer available for submission.');return;}if(!confirm('Submit the signed form? You cannot change it after submission.'))return;submit.disabled=true;msg.textContent='Submitting…';let uploaded=false;try{const signed=await fill(signer.value.trim(),signRole?.value,secondCheck?.checked?second.value.trim():'');const path=uid+'/'+assignment.id+'/'+crypto.randomUUID()+'.pdf';const up=await sb.storage.from('completed-parent-forms').upload(path,new Blob([signed],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploaded=true;const ins=await sb.from('parent_form_submissions').insert({assignment_id:assignment.id,submitted_by:uid,signer_name:signer.value.trim(),parent_phone:v('parent1_cell_phone')||v('parent1_home_phone')||v('parent1_work_phone'),signature_consent:true,completed_pdf_path:path});if(ins.error)throw ins.error;sessionStorage.removeItem(draftKey);close();alert('Signed form submitted successfully.');await loadAssignedForms();}catch(e){msg.textContent=uploaded?'PDF uploaded, but the submission record could not be saved. Contact the center before retrying.':'Submission failed: '+e.message;if(!uploaded)submit.disabled=false;}});
+ submit.disabled=!['sent','pending'].includes(assignment.status);review.append(submit,msg,makeButton('Close form',close,true));review.scrollIntoView({block:'start'});}catch(e){alert('Could not prepare the completed PDF: '+e.message);}finally{preview.disabled=false;}});
+ const controls=el('div');controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:12px 0';controls.append(preview,makeButton('Close',close,true));wrap.insertBefore(controls,review);E('assignedFormsList').prepend(wrap);wrap.scrollIntoView({block:'start'});
+}
+
 async function openEditableAssignedPdf(template,assignment){
  if(/birth\s*certificate/i.test(template.title||'')){await openBirthCertificateUpload(template,assignment);return;}
- const {data,error}=await sb.storage.from('parent-forms').createSignedUrl(template.file_path,120);
- if(error)throw error;
- const response=await fetch(data.signedUrl);
+ let url=gwgStateFormUrl(template);if(!url){const {data,error}=await sb.storage.from('parent-forms').createSignedUrl(template.file_path,120);if(error)throw error;url=data.signedUrl;}const response=await fetch(url);
  if(!response.ok)throw new Error('Could not download the form.');
  const bytes=await response.arrayBuffer();
  if(!window.PDFLib)throw new Error('PDF editor unavailable.');
  const initial=await PDFLib.PDFDocument.load(bytes);
  const names=new Set(initial.getForm().getFields().map(f=>f.getName()));
+ if(names.has('gwg845_child_name')){await openNewStatePdf(bytes,template,assignment,'845');return;}if(names.has('gwg847_child_name')){await openNewStatePdf(bytes,template,assignment,'847');return;}
  const isChildSheet=names.has('ChildName')&&names.has('DateEnrolled')&&names.has('DOB')&&names.has('Entry_9');
  const isHealth=names.has('Name_1')&&names.has('BirthDate')&&names.has('AllergyList')&&names.has('DateSigned_1');
  if(isHealth){await openHealthStatementPdf(bytes,template,assignment);return;}
