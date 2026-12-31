@@ -190,7 +190,7 @@ body[data-print-mode="invoice"] #page-invoices > .grid {
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.4</span></div></div></header>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1>Growing With Grace Christian Learning Center, LLC</h1><p>Childcare payment and invoice ledger</p></div><div style="display:flex;flex-direction:column;align-items:center;gap:5px"><button type="button" id="refreshAppButton" style="background:#fff;color:#4b2e68;border:2px solid #fff;padding:10px 14px;min-height:44px;white-space:nowrap">↻ Refresh App</button><span id="refreshAppTime" style="font-size:12px;color:#fff;text-align:center" aria-live="polite"></span><span style="display:block;font-size:12px;color:#fff;text-align:center;font-weight:700">App version: 2026.12.30.5</span></div></div></header>
 <script>(function(){
  const button=document.getElementById('refreshAppButton'),label=document.getElementById('refreshAppTime');
  if(!button||!label)return;
@@ -4076,21 +4076,38 @@ const ciOldLayouts={
  ['prohibited1_name',.040,.765,.51,.799],['prohibited2_name',.040,.800,.51,.834]
  ],
  old847:[
- ['child_name',.053,.139,.355,.171],['birthdate',.356,.136,.539,.170],['enrollment_verify',.540,.135,.724,.168],
- ['parents_verify',.053,.174,.725,.202],
- ['street_address',.049,.205,.486,.235],['city',.488,.203,.726,.232],['state',.729,.200,.795,.230],['zip',.797,.200,.978,.229],
- ['dentist_name',.488,.233,.979,.266],['doctor_name',.046,.266,.487,.300],['clinic',.488,.265,.728,.298],['doctor_phone',.730,.264,.980,.297],
- ['hospital',.044,.300,.729,.333],['hospital_phone',.730,.298,.981,.331],
- ['last_doctor_visit',.044,.334,.355,.366],['child_height',.357,.334,.729,.366],['child_weight',.730,.331,.984,.365],
- ['allergy_status_verify',.043,.365,.985,.398],['allergy',.043,.400,.356,.463],['allergy_reaction_verify',.357,.400,.730,.462],['allergy_treatment_verify',.731,.400,.985,.462],
- ['condition_checkboxes_verify',.043,.463,.985,.555],['health_conditions',.043,.556,.985,.607],['current_medical_treatment',.572,.605,.985,.648],
- ['daily_medications',.043,.667,.986,.702],['participation_limitations',.043,.715,.986,.780],['health_plan_verify',.040,.779,.986,.819]
+ ['child_name',.050,.165,.344,.190],['birthdate',.349,.171,.524,.192],['enrollment_verify',.529,.172,.701,.193],
+ ['parent1_name',.043,.198,.700,.223],
+ ['street_address',.042,.230,.472,.254],['city',.480,.235,.701,.256],['state',.708,.238,.768,.256],['zip',.774,.238,.946,.256],
+ ['parent1_home_phone',.043,.263,.257,.286],['parent1_work_phone',.264,.266,.471,.287],['dentist_name',.481,.272,.946,.288],
+ ['doctor_name',.043,.297,.474,.318],['clinic',.480,.300,.701,.320],['doctor_phone',.708,.302,.947,.320],
+ ['hospital',.043,.330,.700,.351],['hospital_phone',.708,.333,.947,.353],
+ ['last_doctor_visit',.043,.363,.343,.383],['child_height',.350,.365,.700,.384],['child_weight',.708,.366,.946,.385],
+ ['allergy_status_verify',.043,.389,.946,.416],['allergy',.043,.429,.343,.483],['allergy_reaction_verify',.350,.429,.701,.484],['allergy_treatment_verify',.708,.429,.946,.484],
+ ['condition_checkboxes_verify',.043,.487,.946,.564],['health_conditions',.043,.584,.946,.619],
+ ['current_medical_treatment',.673,.625,.946,.658],
+ ['daily_medications',.673,.661,.946,.708],['participation_limitations',.044,.724,.950,.778],
+ ['health_plan_verify',.044,.783,.956,.819],['health_care_plan',.597,.786,.956,.819]
  ]
 };
 function ciCrop(image,x1,y1,x2,y2){
  const c=document.createElement('canvas'),w=image.width,h=image.height;
  const sx=Math.round(x1*w),sy=Math.round(y1*h),sw=Math.max(1,Math.round((x2-x1)*w)),sh=Math.max(1,Math.round((y2-y1)*h));
  const factor=Math.min(2,Math.max(1,90/sh));c.width=Math.round(sw*factor);c.height=Math.round(sh*factor);c.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,c.width,c.height);return c;
+}
+// Use recognized printed headings as vertical anchors, rather than assuming
+// the photo was framed exactly like the reference page.
+function ciAlign847(regions,image,data){
+ const normalize=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const lines=data?.lines||[];
+ const find=re=>lines.find(l=>re.test(normalize(l.text))&&l.bbox);
+ const first=find(/full legal name of child/),last=find(/last visit to doctor/);
+ if(!first||!last)return regions;
+ const top=first.bbox.y0/image.height,end=last.bbox.y0/image.height;
+ const stretch=(end-top)/(.354-.155);
+ if(stretch<.75||stretch>1.25||top<.07||top>.24)return regions;
+ const adjust=y=>Math.max(0,Math.min(1,top+(y-.155)*stretch));
+ return regions.map(([key,x1,y1,x2,y2])=>[key,x1,adjust(y1),x2,adjust(y2)]);
 }
 function ciStructuredResults(items){
  const values=Object.fromEntries(items.map(i=>[i.key,i.value]));
@@ -4151,12 +4168,12 @@ function ciScanPanel(inputs,detailInputs,addContact,allergies,sel,med){
   if(files.length===1){
    source.replaceChildren(el('summary','View original photo'));const im=el('img');im.src=image.toDataURL('image/jpeg',.85);im.alt='Original form photo';im.style.cssText='display:block;width:100%;max-width:660px;height:auto;margin:8px 0';source.append(im);source.hidden=false;
   }
-  let selectedLayout=layout.value;
-  if(selectedLayout==='auto'){
+  let selectedLayout=layout.value,pageData=null;
+  if(selectedLayout==='auto'||selectedLayout==='old847'){
    msg.textContent='Identifying the printed form…';await worker.setParameters({tessedit_pageseg_mode:'3'});
    const result=await worker.recognize(image);if(!alive())return;
-   const fullText=String(result.data.text||'');
-   selectedLayout=ciDetectOldLayout(fullText);
+   const fullText=String(result.data.text||'');pageData=result.data;
+   if(selectedLayout==='auto')selectedLayout=ciDetectOldLayout(fullText);
    if(!selectedLayout){
     raw.value=fullText;structured=null;render();
     msg.textContent='The form version could not be identified reliably. If this is an older SFN 845 or 847, choose its exact version above and tap Scan photo into fields again. The photo is retained until you close this draft. Otherwise correct any suggestions or enter the information below.';
@@ -4166,14 +4183,16 @@ function ciScanPanel(inputs,detailInputs,addContact,allergies,sel,med){
   if(ciOldLayouts[selectedLayout]){
    const label=selectedLayout==='old847'?'SFN 847 (11/2008) — Parent health statement':'SFN 845 (05/2022) — Child information sheet';
    msg.textContent='Detected '+label+'. Reading the individual answer boxes…';
-   const regions=ciOldLayouts[selectedLayout];structured=[];
+   const regions=selectedLayout==='old847'?ciAlign847(ciOldLayouts[selectedLayout],image,pageData):ciOldLayouts[selectedLayout];structured=[];
    for(const [i,[key,...rect]] of regions.entries()){
     if(!alive())return;const crop=ciCrop(image,...rect);let value='',low=false;
     try{
      const multiline=/allergy|condition|medication|treatment|limitation|health_plan/.test(key);
      await worker.setParameters({tessedit_pageseg_mode:multiline?'6':'7'});
      const r=await worker.recognize(crop);value=String(r.data.text||'').trim().replace(/\s+/g,' ');
-     low=Number(r.data.confidence||0)<45;
+     low=Number(r.data.confidence||0)<65;
+     if(/phone/.test(key)&&value.replace(/\D/g,'').length!==10&&value.replace(/\D/g,'').length!==11)low=true;
+     if(['birthdate','enrollment_verify'].includes(key)&&!ciDraftDate(value))low=true;
      if(low||/^[_ .|–-]+$/.test(value))value='';
     }catch(e){low=true;}
     structured.push({key,value,crop:crop.toDataURL('image/jpeg',.85),low});
